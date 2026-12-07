@@ -106,9 +106,6 @@ jobs:
           name: mash-dist
           path: dist
 
-      # What the edge assets were built from, for scripts/deploy.sh to wait on.
-      - run: echo "$GITHUB_SHA" > dist/COMMIT
-
       - name: Move the edge tag to this commit
         run: |
           git tag -f edge "$GITHUB_SHA"
@@ -124,3 +121,13 @@ jobs:
             The latest commit on main that passed CI: ${{ github.sha }}.
             Rebuilt on every push; for a fixed version, take a v* release.
           files: dist/*
+
+      # Last, once every binary is in place: scripts/deploy.sh waits on it,
+      # so it must not name this commit while older binaries are still up.
+      - run: mkdir -p last && echo "$GITHUB_SHA" > last/COMMIT
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: edge
+          prerelease: true
+          make_latest: false
+          files: last/COMMIT

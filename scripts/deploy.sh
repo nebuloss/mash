@@ -32,6 +32,7 @@ HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:$PORT/healthz}"
 WAIT="${WAIT:-900}"
 
 release="${1:-edge}"
+expect=
 case "$release" in
   latest) base="https://github.com/$REPO/releases/latest/download" ;;
   *) base="https://github.com/$REPO/releases/download/$release" ;;
@@ -42,8 +43,10 @@ esac
 if [ "$release" = edge ] && [ "$WAIT" -gt 0 ]; then
   # shellcheck disable=SC1007  # clearing CDPATH for this one command, not assigning
   root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-  git -C "$root" fetch -q origin main
+  git -C "$root" fetch -q --tags origin main
   want=$(git -C "$root" rev-parse origin/main)
+  # The version CI stamps on it, as the Makefile computes it.
+  expect=$(git -C "$root" describe --tags --always --exclude edge "$want")
   echo "== waiting for CI to publish $want as edge"
   waited=0
   while :; do
@@ -61,7 +64,7 @@ fi
 echo "== install $release on $TARGET"
 # shellcheck disable=SC2029  # expanded here on purpose
 ssh "$TARGET" "set -eu
-  base='$base'; bin='$BIN'
+  base='$base'; bin='$BIN'; expect='$expect'
   case \"\$(uname -s)/\$(uname -m)\" in
     Linux/x86_64) asset=mash-linux-amd64 ;;
     Linux/aarch64|Linux/arm64) asset=mash-linux-arm64 ;;
@@ -74,12 +77,24 @@ ssh "$TARGET" "set -eu
   tmp=\$(mktemp -d /tmp/mash-deploy.XXXXXXXX)
   trap 'rm -rf \"\$tmp\"' EXIT
   cd \"\$tmp\"
-  for f in \"\$asset\" mash.service SHA256SUMS COMMIT; do
-    curl -fsSL --retry 3 -o \"\$f\" \"\$base/\$f\"
+  # A release being replaced can serve old files for a moment: read again
+  # until the binary is the version asked for and matches its checksum.
+  for try in 1 2 3 4 5 6; do
+    for f in \"\$asset\" mash.service SHA256SUMS COMMIT; do
+      curl -fsSL --retry 3 -o \"\$f\" \"\$base/\$f\"
+    done
+    chmod 755 \"\$asset\"
+    want=\$(./\"\$asset\" version | awk '{print \$2}')
+    if grep -E \" (\$asset|mash.service)\\\$\" SHA256SUMS | sha256sum -c --quiet - 2>/dev/null &&
+       { [ -z \"\$expect\" ] || [ \"\$want\" = \"\$expect\" ]; }; then
+      break
+    fi
+    if [ \"\$try\" = 6 ]; then
+      echo \"deploy: the release still serves mash \$want, not \${expect:-a build matching SHA256SUMS}\" >&2
+      exit 1
+    fi
+    sleep 10
   done
-  grep -E \" (\$asset|mash.service)\\\$\" SHA256SUMS | sha256sum -c --quiet -
-  chmod 755 \"\$asset\"
-  want=\$(./\"\$asset\" version | awk '{print \$2}')
   echo \"   mash \$want (\$asset, commit \$(cut -c1-12 COMMIT))\"
 
   # Keep the running binary to fall back on.

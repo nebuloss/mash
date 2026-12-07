@@ -187,21 +187,13 @@ export class Tabs {
     this.render();
   }
 
-  private closeOthers(tab: Tab, rightOnly = false): void {
-    const i = this.tabs.indexOf(tab);
-    const keep = rightOnly ? this.tabs.slice(0, i + 1) : [tab];
-    for (const t of this.tabs) if (!keep.includes(t)) this.cache.delete(t.sid);
-    this.tabs = keep;
+  /** Closes every tab; the overview stays, as the one view left. */
+  closeAll(): void {
+    this.tabs = [];
+    this.cache.clear();
     this.save();
-    const side = this.app.side.current();
-    if (side && !keep.some((t) => Tabs.key(t.sid, t.path) === Tabs.key(side.sid, this.app.store.workspace(side.ws)?.path || ''))) this.app.side.close();
-    const cur = this.app.store.cur;
-    const curKey = cur ? Tabs.key(cur.sid, this.app.store.workspace(cur.ws)?.path || '') : '';
-    if (!keep.some((t) => Tabs.key(t.sid, t.path) === curKey)) {
-      const ws = this.wsOf(tab);
-      if (ws !== null) this.app.select(ws, tab.sid);
-    }
-    this.render();
+    this.app.side.close();
+    this.app.projects.openHome();
   }
 
   /** Alt+1…9 and Alt+[ / Alt+]: by position, or the one beside. */
@@ -370,8 +362,7 @@ export class Tabs {
     const app = this.app;
     const items: MenuEntry[] = [
       { icon: 'close', label: 'Close', kbd: 'Alt+W', run: () => this.close(t.sid, t.path) },
-      { icon: 'close', label: 'Close others', run: () => this.closeOthers(t) },
-      { icon: 'close', label: 'Close to the right', run: () => this.closeOthers(t, true) },
+      { icon: 'close', label: 'Close all tabs', run: () => this.closeAll() },
     ];
     if (ws !== null && SidePane.fits()) {
       items.push('-', { icon: 'split', label: 'Open beside', kbd: 'Alt+\\', run: () => app.side.show(ws, t.sid) });
