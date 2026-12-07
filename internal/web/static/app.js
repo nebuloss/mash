@@ -531,8 +531,12 @@
           break;
       }
     }
-    const meta = [m.model_name || m.model, timeOf(m.updated_at || m.created_at)].filter(Boolean).join(" · ");
-    if (!isStreaming(m)) wrap.append(el("div", "msg-meta", meta));
+    // Model and time once per turn: not after the steps that only call tools.
+    const fin = parts.find((p) => p.type === "finish");
+    if (fin && fin.data.reason !== "tool_use") {
+      const meta = [m.model_name || m.model, timeOf(m.updated_at || m.created_at)].filter(Boolean).join(" · ");
+      wrap.append(el("div", "msg-meta", meta));
+    }
     return wrap;
   }
 
