@@ -109,7 +109,7 @@ export class ProjectView {
       card.append(list);
       grid.append(card);
     }
-    box.append(grid);
+    box.append(grid, this.app.system.node(null));
     return box;
   }
 
@@ -159,12 +159,13 @@ export class ProjectView {
     box.append(head);
     const chats = (store.sessions[ws] || []).filter((s) => !s.parent_session_id).sort((a, b) => b.updated_at - a.updated_at);
     if (!chats.length) {
-      box.append(el('p', 'project-none', 'No chats yet. Write below to start one.'));
+      box.append(el('p', 'project-none', 'No chats yet. Write below to start one.'), app.system.node(ws));
       return box;
     }
     const list = el('div', 'project-chats');
     for (const s of chats) list.append(this.chatRow(ws, s));
     box.append(list);
+    box.append(app.system.node(ws));
     return box;
   }
 }

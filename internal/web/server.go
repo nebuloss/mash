@@ -17,6 +17,7 @@ import (
 
 	"github.com/nebuloss/mash/internal/crush"
 	"github.com/nebuloss/mash/internal/hub"
+	"github.com/nebuloss/mash/internal/procs"
 )
 
 // The page is built from web/ by `make web` (Vite) into internal/web/dist,
@@ -49,6 +50,7 @@ type Server struct {
 	parts     *partCache
 	maxUpload int64
 	mux       *http.ServeMux
+	sampler   procs.Sampler
 }
 
 // New returns the HTTP handler.
@@ -105,6 +107,8 @@ func New(c *crush.Client, h *hub.Hub, store Store, logins *Logins, maxUpload int
 	srv.mux.HandleFunc("DELETE /api/ws/{ws}/sessions/{sid}", srv.requireAuth(srv.handleDeleteSession))
 	srv.mux.HandleFunc("GET /api/ws/{ws}/commands", srv.requireAuth(srv.handleCommands))
 	srv.mux.HandleFunc("GET /api/ws/{ws}/procs", srv.requireAuth(srv.handleProcs))
+	srv.mux.HandleFunc("GET /api/system", srv.requireAuth(srv.handleSystem))
+	srv.mux.HandleFunc("POST /api/procs/{pid}", srv.requireAuth(srv.handleAnyProcAction))
 	srv.mux.HandleFunc("POST /api/ws/{ws}/procs/{pid}", srv.requireAuth(srv.handleProcAction))
 	srv.mux.HandleFunc("GET /api/ws/{ws}/sessions/{sid}/queue", srv.requireAuth(srv.handleQueue))
 	srv.mux.HandleFunc("POST /api/ws/{ws}/sessions/{sid}/queue/clear", srv.requireAuth(srv.handleClearQueue))

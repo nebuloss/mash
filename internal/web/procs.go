@@ -5,7 +5,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/nebuloss/mash/internal/crush"
 	"github.com/nebuloss/mash/internal/procs"
@@ -34,6 +36,16 @@ func (srv *Server) handleProcAction(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	srv.procAction(w, r, ws.Path, srv.nested(ws))
+}
+
+// handleAnyProcAction acts on any command crush runs, wherever it runs:
+// the system view shows them all.
+func (srv *Server) handleAnyProcAction(w http.ResponseWriter, r *http.Request) {
+	srv.procAction(w, r, "/", nil)
+}
+
+func (srv *Server) procAction(w http.ResponseWriter, r *http.Request, root string, skip []string) {
 	pid, err := strconv.Atoi(r.PathValue("pid"))
 	if err != nil || pid <= 1 {
 		httpError(w, http.StatusBadRequest, "bad pid")
@@ -57,7 +69,7 @@ func (srv *Server) handleProcAction(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadGateway, "crush is not running")
 		return
 	}
-	if err := procs.Do(server, ws.Path, srv.nested(ws), pid, req.Action); err != nil {
+	if err := procs.Do(server, root, skip, pid, req.Action); err != nil {
 		if errors.Is(err, procs.ErrNotFound) {
 			httpError(w, http.StatusNotFound, "that command has already ended")
 			return
@@ -78,4 +90,36 @@ func (srv *Server) nested(ws crush.Workspace) []string {
 		}
 	}
 	return out
+}
+
+// systemCommand is a command with the project it runs in, if any.
+type systemCommand struct {
+	procs.Command
+	WS string `json:"ws,omitempty"`
+}
+
+// handleSystem shows the machine's load, crush's and mash's, and every
+// command crush runs with what it takes, so the page can manage them.
+func (srv *Server) handleSystem(w http.ResponseWriter, _ *http.Request) {
+	server, _ := procs.ServerPID(srv.crush.Socket())
+	sys := srv.sampler.Snapshot(server)
+	wss := srv.hub.Workspaces()
+	cmds := make([]systemCommand, 0, len(sys.Commands))
+	for _, c := range sys.Commands {
+		x := systemCommand{Command: c}
+		// The deepest project holding it: nested projects own theirs.
+		best := -1
+		for _, ws := range wss {
+			if (c.Cwd == ws.Path || strings.HasPrefix(c.Cwd, strings.TrimSuffix(ws.Path, "/")+"/")) && len(ws.Path) > best {
+				best, x.WS = len(ws.Path), ws.ID
+			}
+		}
+		cmds = append(cmds, x)
+	}
+	sort.Slice(cmds, func(i, j int) bool { return cmds[i].Start > cmds[j].Start })
+	writeJSON(w, struct {
+		procs.System
+		Commands  []systemCommand `json:"commands"`
+		Supported bool            `json:"supported"`
+	}{sys, cmds, procs.Supported})
 }

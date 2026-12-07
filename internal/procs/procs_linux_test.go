@@ -113,3 +113,32 @@ func TestUnderAndNested(t *testing.T) {
 		t.Error("a project outside root excluded a command")
 	}
 }
+
+func TestSnapshotFindsCommands(t *testing.T) {
+	// This test process plays crush: a child leading its own session is a
+	// command, and a busy one shows CPU use.
+	cmd := exec.Command("sh", "-c", "while :; do :; done")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	time.Sleep(100 * time.Millisecond)
+	var s Sampler
+	sys := s.Snapshot(os.Getpid())
+	if sys.Host.CPUs < 1 || sys.Host.MemTotal == 0 || sys.Mash == nil || sys.Crush == nil {
+		t.Fatalf("host or self missing: %+v", sys)
+	}
+	var found *Command
+	for i := range sys.Commands {
+		if sys.Commands[i].PID == cmd.Process.Pid {
+			found = &sys.Commands[i]
+		}
+	}
+	if found == nil || len(found.Procs) == 0 || found.RSS == 0 {
+		t.Fatalf("command not found or empty: %+v", sys.Commands)
+	}
+	if found.CPU < 20 {
+		t.Errorf("a busy loop uses %.1f%% CPU", found.CPU)
+	}
+}

@@ -64,7 +64,7 @@ export class ProcControls {
 
   async load(): Promise<void> {
     const cur = this.app.store.cur;
-    if (!cur) return;
+    if (!cur?.ws) return;
     const ws = cur.ws;
     try {
       const l = await this.app.api.get<Proc[]>(`/api/ws/${ws}/procs`);

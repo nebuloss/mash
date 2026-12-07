@@ -20,6 +20,7 @@ import { ProjectHealth } from './health';
 import { Pwa } from './pwa';
 import { NewSubagent } from './newsub';
 import { ProjectView } from './project';
+import { SystemPanel } from './system';
 import { Router } from './router';
 import { Sheet } from './sheet';
 import { QueueView } from './queue';
@@ -73,6 +74,7 @@ export class MashApp {
   readonly pwa = new Pwa(this);
   readonly newSub = new NewSubagent(this);
   readonly projects = new ProjectView(this);
+  readonly system = new SystemPanel(this);
   readonly router = new Router(this);
   readonly keyboard = new Keyboard(this);
   readonly theme = new Theme(this.ui.theme);

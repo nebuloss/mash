@@ -206,3 +206,45 @@ export interface AgentEvent {
   aws_sso_command?: string;
   aws_sso_url?: string;
 }
+
+/** What a process, or a command's processes together, take. */
+export interface Usage {
+  pid: number;
+  ppid?: number;
+  argv: string[];
+  state?: string;
+  /** Percent of one CPU. */
+  cpu: number;
+  rss: number;
+  threads?: number;
+  start: number;
+}
+
+/** A command crush runs, anywhere, with its processes. */
+export interface SystemCommand extends Usage {
+  cwd: string;
+  suspended: boolean;
+  procs: Usage[];
+  /** The project it runs in, if open. */
+  ws?: string;
+}
+
+/** The machine, crush, mash, and the commands crush runs. */
+export interface SystemInfo {
+  supported: boolean;
+  host: {
+    hostname: string;
+    cpus: number;
+    /** Percent of all CPUs. */
+    cpu: number;
+    mem_total: number;
+    mem_avail: number;
+    swap_total: number;
+    swap_free: number;
+    load: [number, number, number];
+    uptime: number;
+  };
+  crush?: Usage;
+  mash?: Usage;
+  commands: SystemCommand[];
+}
