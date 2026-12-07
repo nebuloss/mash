@@ -360,7 +360,8 @@
       renderSidebar();
       if (st.cur.sid === sid) { renderHeader(); renderComposer(); renderTyping(); }
     } catch {
-      st.fetchedChild.delete(sid);
+      // Gone (deleted) or crush is busy: try again later, not every render.
+      setTimeout(() => st.fetchedChild.delete(sid), 30000);
     }
   }
 
