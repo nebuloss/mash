@@ -40,6 +40,8 @@
     running: false,
     activity: new Map(), // subagent session id -> {tool, arg, text}: what it is doing now.
     fetchedActivity: new Set(),
+    children: new Map(), // subagent session id -> session; crush's list omits them.
+    fetchedChild: new Set(),
   };
   const keyOf = (ws, sid) => ws + "/" + sid;
   const isCur = (ws, sid) => st.cur && st.cur.ws === ws && st.cur.sid === sid;
@@ -179,6 +181,7 @@
     const d = m.data;
     if (!d) return;
     if (m.type === "session") {
+      if (isChild(d.id)) st.children.set(d.id, d);
       const list = st.sessions[m.ws] || (st.sessions[m.ws] = []);
       const i = list.findIndex((s) => s.id === d.id);
       if (m.op === "deleted") { if (i >= 0) list.splice(i, 1); }
@@ -251,6 +254,7 @@
     renderComposer();
     renderEmpty();
     loadMessages();
+    if (isChild(sid)) fetchChild(sid);
     try { $("input").value = localStorage.getItem("draft:" + keyOf(ws, sid)) || ""; } catch {}
     autoGrow();
     updateSend();
@@ -259,7 +263,23 @@
 
   function curSession() {
     if (!st.cur) return null;
-    return (st.sessions[st.cur.ws] || []).find((s) => s.id === st.cur.sid) || null;
+    return (st.sessions[st.cur.ws] || []).find((s) => s.id === st.cur.sid) || st.children.get(st.cur.sid) || null;
+  }
+
+  // Crush's session list leaves subagents out: read one by id when needed.
+  async function fetchChild(sid) {
+    if (!st.cur || st.fetchedChild.has(sid)) return;
+    st.fetchedChild.add(sid);
+    const ws = st.cur.ws;
+    try {
+      const s = await api(`/api/ws/${ws}/sessions/${encodeURIComponent(sid)}`);
+      st.children.set(sid, s);
+      if (!st.cur || st.cur.ws !== ws) return;
+      updateSubCard(sid);
+      if (st.cur.sid === sid) { renderHeader(); renderComposer(); renderTyping(); }
+    } catch {
+      st.fetchedChild.delete(sid);
+    }
   }
 
   async function loadMessages() {
@@ -556,6 +576,7 @@
     }
     // Model and time once per turn: not after the steps that only call tools.
     const fin = parts.find((p) => p.type === "finish");
+    if (!wrap.childElementCount && fin) return el("div"); // An empty step: nothing to show.
     if (fin && fin.data.reason !== "tool_use") {
       const meta = [m.model_name || m.model, timeOf(m.updated_at || m.created_at)].filter(Boolean).join(" · ");
       wrap.append(el("div", "msg-meta", meta));
@@ -676,7 +697,10 @@
   }
 
   function childSession(sid) {
-    return st.cur && (st.sessions[st.cur.ws] || []).find((s) => s.id === sid);
+    if (!st.cur) return null;
+    const s = st.children.get(sid) || (st.sessions[st.cur.ws] || []).find((x) => x.id === sid);
+    if (!s) fetchChild(sid);
+    return s;
   }
 
   function fillSubCard(box) {

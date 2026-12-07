@@ -63,6 +63,7 @@ func New(c *crush.Client, h *hub.Hub, store Store, logins *Logins, maxUpload int
 	srv.mux.HandleFunc("POST /api/ws/{ws}/sessions/{sid}/send", srv.requireAuth(srv.handleSend))
 	srv.mux.HandleFunc("POST /api/ws/{ws}/sessions/{sid}/cancel", srv.requireAuth(srv.handleCancel))
 	srv.mux.HandleFunc("PATCH /api/ws/{ws}/sessions/{sid}", srv.requireAuth(srv.handleRename))
+	srv.mux.HandleFunc("GET /api/ws/{ws}/sessions/{sid}", srv.requireAuth(srv.handleSession))
 
 	srv.mux.HandleFunc("GET /api/logins", srv.requireAuth(srv.handleLogins))
 	srv.mux.HandleFunc("DELETE /api/logins/{id}", srv.requireAuth(srv.handleRemoveLogin))
@@ -268,6 +269,21 @@ func (srv *Server) handleCancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleSession returns one session. Crush's session list leaves subagent
+// sessions out, so the page asks for those by id.
+func (srv *Server) handleSession(w http.ResponseWriter, r *http.Request) {
+	ws, ok := srv.workspace(w, r)
+	if !ok {
+		return
+	}
+	s, err := srv.crush.Session(r.Context(), ws.ID, r.PathValue("sid"))
+	if err != nil {
+		crushError(w, err)
+		return
+	}
+	writeJSON(w, s)
 }
 
 // handleRename changes a session's title. Crush saves every field it is
