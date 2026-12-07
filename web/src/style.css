@@ -814,3 +814,5 @@ body.drag-select, body.drag-select * { cursor: ns-resize !important; }
 }
 #jump-count:empty { display: none; }
 .text-btn.earlier { display: block; margin: 4px auto 16px; }
+.mode-chip.warn { background: var(--error-container); color: var(--on-error-container); }
+.mode-chip.warn:hover { background: color-mix(in srgb, var(--error) 22%, var(--error-container)); color: var(--on-error-container); }

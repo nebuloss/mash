@@ -57,6 +57,7 @@ export class Header {
     ui.title.classList.toggle('editable', !!s);
     ui.title.title = s ? (s.title || 'New chat') + ' (click or F2 to rename)' : '';
     this.app.models.renderChip();
+    this.app.modes.renderChip();
     const child = !!s?.parent_session_id;
     ui.back.hidden = !child;
     ui.newchat.hidden = !store.cur;
@@ -88,8 +89,6 @@ export class Header {
     }
     this.app.attention.setTitle(s ? `${s.title || 'Session'} · crush` : 'mash');
     ui.status.replaceChildren();
-    const mode = store.cur && this.app.modes.chip(store.cur.ws);
-    if (mode) ui.status.append(mode);
     if (s?.is_busy) {
       const chip = el('span', 'chip-status');
       chip.append(el('span', 'spinner'), document.createTextNode('Working'));

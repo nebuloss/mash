@@ -1,6 +1,6 @@
-import { el } from './dom';
 import type { MashApp } from './app';
 import type { MenuEntry } from './menu';
+import { Store } from './store';
 import { Toaster } from './toast';
 
 export type PermissionMode = 'normal' | 'yolo' | 'sysadmin';
@@ -10,6 +10,8 @@ const LABEL: Record<PermissionMode, string> = {
   yolo: 'Allow every tool (yolo)',
   sysadmin: 'Sysadmin',
 };
+
+const SHORT: Record<PermissionMode, string> = { normal: 'Ask', yolo: 'Yolo', sysadmin: 'Sysadmin' };
 
 const HINT: Record<PermissionMode, string> = {
   normal: 'The agent asks before running commands or changing files.',
@@ -25,7 +27,12 @@ const HINT: Record<PermissionMode, string> = {
 export class ModeSwitch {
   private readonly modes = new Map<string, PermissionMode>();
 
-  constructor(private readonly app: MashApp) {}
+  constructor(private readonly app: MashApp) {
+    app.ui.mode.onclick = (e) => {
+      e.stopPropagation();
+      this.openMenu();
+    };
+  }
 
   get(ws: string): PermissionMode {
     return this.modes.get(ws) || 'normal';
@@ -45,22 +52,28 @@ export class ModeSwitch {
     const m: PermissionMode = mode === 'yolo' || mode === 'sysadmin' ? mode : 'normal';
     if (this.modes.get(ws) === m) return;
     this.modes.set(ws, m);
-    if (this.app.store.cur?.ws === ws) this.app.header.render();
+    if (this.app.store.cur?.ws === ws) this.renderChip();
   }
 
-  /** The warning chip for the top bar, or null when crush asks. */
-  chip(ws: string): HTMLElement | null {
+  /** The chip next to the model's, in the field: the open project's mode. */
+  renderChip(): void {
+    const { store, ui } = this.app;
+    const ws = store.cur?.ws;
+    const show = !!ws && !Store.isChild(store.cur?.sid || '');
+    ui.mode.hidden = !show;
+    if (!show || !ws) return;
     const m = this.get(ws);
-    if (m === 'normal') return null;
-    const c = el('button', 'chip-status warn', m === 'yolo' ? 'Not asking' : 'Sysadmin');
-    c.type = 'button';
-    c.title = HINT[m] + '\nClick to change.';
-    c.onclick = (e) => {
-      const r = c.getBoundingClientRect();
-      e.stopPropagation();
-      this.app.menu.open(r.left, r.bottom + 4, this.entries(ws));
-    };
-    return c;
+    ui.modeName.textContent = SHORT[m];
+    ui.mode.classList.toggle('warn', m !== 'normal');
+    ui.mode.title = HINT[m] + '\nClick to change.';
+  }
+
+  private openMenu(): void {
+    const ws = this.app.store.cur?.ws;
+    if (!ws) return;
+    const r = this.app.ui.mode.getBoundingClientRect();
+    // Above the chip: the menu clamps itself into the window.
+    this.app.menu.open(r.left, r.top - 8 - 44 * 3, this.entries(ws));
   }
 
   /** Menu entries to pick a project's mode. */

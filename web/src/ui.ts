@@ -38,6 +38,8 @@ export class Ui {
   readonly progress = byId('progress');
   readonly input = byId<HTMLTextAreaElement>('input');
   readonly files = byId<HTMLInputElement>('files');
+  readonly mode = byId<HTMLButtonElement>('mode');
+  readonly modeName = byId('mode-name');
   readonly model = byId<HTMLButtonElement>('model');
   readonly modelName = byId('model-name');
   readonly modelPop = byId('model-pop');
