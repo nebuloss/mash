@@ -42,6 +42,7 @@ export class Ui {
   readonly panes = byId('panes');
   readonly splitter = byId('splitter');
   readonly side = byId('side');
+  readonly dropzones = byId('dropzones');
   readonly subOpts = byId('sub-opts');
   readonly subAccess = byId<HTMLButtonElement>('sub-access');
   readonly subModel = byId<HTMLButtonElement>('sub-model');

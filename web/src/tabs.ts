@@ -46,6 +46,7 @@ export class Tabs {
   private fresh = false;
 
   constructor(private readonly app: MashApp) {
+    this.bindDropZones();
     try {
       const raw = JSON.parse(localStorage.getItem('tabs') || '[]') as Tab[];
       if (Array.isArray(raw)) this.tabs = raw.filter((t) => t && typeof t.sid === 'string').slice(0, MAX);
@@ -183,6 +184,56 @@ export class Tabs {
       const ws = next && this.wsOf(next);
       if (next && ws !== null && ws !== undefined) this.app.select(ws, next.sid);
       else this.app.projects.openHome();
+    }
+    this.render();
+  }
+
+  /** The drop zones over the chat area take a dragged tab. */
+  bindDropZones(): void {
+    for (const z of this.app.ui.dropzones.querySelectorAll<HTMLElement>('.dropzone')) {
+      z.ondragover = (e) => {
+        if (!this.dragged) return;
+        e.preventDefault();
+        z.classList.add('over');
+      };
+      z.ondragleave = () => z.classList.remove('over');
+      z.ondrop = (e) => {
+        e.preventDefault();
+        const k = this.dragged;
+        this.dragged = null;
+        this.app.ui.dropzones.hidden = true;
+        z.classList.remove('over');
+        if (k) this.tile(k, z.dataset.side === 'left');
+      };
+    }
+  }
+
+  /**
+   * Shows a tab's view on one side, the other side keeping the main view,
+   * or, for the main view itself, the pane's or the last used other tab.
+   */
+  tile(key: string, left: boolean): void {
+    const app = this.app;
+    const t = this.tabs.find((x) => Tabs.key(x.sid, x.path) === key);
+    const ws = t ? this.wsOf(t) : null;
+    if (!t || ws === null) return;
+    const cur = app.store.cur;
+    const curKey = cur ? Tabs.key(cur.sid, app.store.workspace(cur.ws)?.path || '') : '';
+    if (key !== curKey) {
+      app.side.show(ws, t.sid);
+      app.side.setLeft(left);
+    } else {
+      // The main view moves to that side: something else goes opposite.
+      if (!app.side.isOpen()) {
+        const other = this.tabs.filter((x) => Tabs.key(x.sid, x.path) !== curKey).sort((a, b) => b.used - a.used)[0];
+        const ows = other ? this.wsOf(other) : null;
+        if (!other || ows === null) {
+          app.toast('Open another tab first, to show it beside');
+          return;
+        }
+        app.side.show(ows, other.sid);
+      }
+      app.side.setLeft(!left);
     }
     this.render();
   }
@@ -331,6 +382,7 @@ export class Tabs {
       tab.ondragstart = (e) => {
         this.dragged = k;
         e.dataTransfer?.setData('text/plain', k);
+        if (SidePane.fits()) app.ui.dropzones.hidden = false;
       };
       tab.ondragover = (e) => {
         if (this.dragged && this.dragged !== k) e.preventDefault();
@@ -340,11 +392,23 @@ export class Tabs {
         this.move(this.dragged, k);
         this.dragged = null;
       };
-      tab.ondragend = () => (this.dragged = null);
+      tab.ondragend = () => {
+        this.dragged = null;
+        app.ui.dropzones.hidden = true;
+        app.ui.dropzones.querySelectorAll('.over').forEach((z) => z.classList.remove('over'));
+      };
       nodes.push(tab);
     });
-    bar.replaceChildren(...nodes);
-    bar.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const list = el('div', 'tab-list');
+    list.append(...nodes);
+    const all = el('button', 'icon-btn small tabs-close-all') as HTMLButtonElement;
+    all.type = 'button';
+    all.title = 'Close all tabs';
+    all.setAttribute('aria-label', 'Close all tabs');
+    all.innerHTML = ICON.closeAll;
+    all.onclick = () => this.closeAll();
+    bar.replaceChildren(list, all);
+    list.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
   private move(from: string | null, to: string): void {
@@ -362,7 +426,6 @@ export class Tabs {
     const app = this.app;
     const items: MenuEntry[] = [
       { icon: 'close', label: 'Close', kbd: 'Alt+W', run: () => this.close(t.sid, t.path) },
-      { icon: 'close', label: 'Close all tabs', run: () => this.closeAll() },
     ];
     if (ws !== null && SidePane.fits()) {
       items.push('-', { icon: 'split', label: 'Open beside', kbd: 'Alt+\\', run: () => app.side.show(ws, t.sid) });

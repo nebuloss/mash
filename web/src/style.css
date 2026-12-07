@@ -978,3 +978,16 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
 .side-foot:hover { background: var(--surface-container-high); color: var(--on-surface); border-style: solid; }
 .tab.beside { box-shadow: inset 0 -2px 0 var(--outline); color: var(--on-surface); }
 body.resizing, body.resizing * { cursor: col-resize !important; user-select: none; }
+
+/* Tab strip: the tabs scroll, the close-all button stays at the end. */
+.tabs { align-items: flex-end; }
+.tab-list { flex: 1; min-width: 0; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.tab-list::-webkit-scrollbar { display: none; }
+.tabs-close-all { flex: none; margin: 0 0 4px 6px; }
+
+/* Dropping a tab on a half of the chat area tiles it there. */
+.panes { position: relative; }
+.dropzones { position: absolute; inset: 0; display: flex; gap: 8px; padding: 8px; z-index: 30; pointer-events: auto; }
+.dropzone { flex: 1; border: 2px dashed var(--outline); border-radius: 16px; display: grid; place-items: center; color: var(--on-surface-variant); background: color-mix(in srgb, var(--surface) 70%, transparent); transition: background .12s, border-color .12s; }
+.dropzone span { pointer-events: none; font: 500 15px/20px var(--font-display, inherit); }
+.dropzone.over { border-color: var(--primary); background: color-mix(in srgb, var(--primary-container) 60%, transparent); color: var(--on-primary-container); }

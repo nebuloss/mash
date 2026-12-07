@@ -105,6 +105,11 @@ export class SidePane {
     this.app.tabs.render();
   }
 
+  /** Puts the pane on the left or the right of the main view. */
+  setLeft(left: boolean): void {
+    this.app.ui.app.classList.toggle('side-left', left);
+  }
+
   /** Makes the pane's view the main one, and the main one the pane's. */
   focus(): void {
     const v = this.view;
