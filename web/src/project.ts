@@ -82,7 +82,8 @@ export class ProjectView {
       const head = el('a', 'home-head') as HTMLAnchorElement;
       head.href = app.router.path(w.id, ProjectView.SID);
       head.title = 'Open ' + w.path;
-      this.inPage(head, () => this.go(w.id, ProjectView.SID));
+      const go = this.go;
+      this.inPage(head, () => go(w.id, ProjectView.SID));
       head.innerHTML = ICON.folder;
       const names = el('span', 'home-names');
       const meta = [`${chats.length} chat${chats.length === 1 ? '' : 's'}`];
@@ -102,7 +103,7 @@ export class ProjectView {
       if (chats.length > 4) {
         const more = el('a', 'home-more', `All ${chats.length} chats`) as HTMLAnchorElement;
         more.href = head.href;
-        this.inPage(more, () => this.go(w.id, ProjectView.SID));
+        this.inPage(more, () => go(w.id, ProjectView.SID));
         list.append(more);
       }
       if (!chats.length) list.append(el('p', 'project-none', 'No chats yet.'));
@@ -127,7 +128,8 @@ export class ProjectView {
     const app = this.app;
     const row = el('a', 'project-chat' + (s.is_busy ? ' busy' : '')) as HTMLAnchorElement;
     row.href = app.router.path(ws, s.id);
-    this.inPage(row, () => this.go(ws, s.id));
+    const go = this.go;
+    this.inPage(row, () => go(ws, s.id));
     row.innerHTML = ICON.chat;
     const kids = [...app.store.children.values()].filter((k) => k.parent_session_id === s.id).length;
     const meta = [Fmt.ago(s.updated_at)];
