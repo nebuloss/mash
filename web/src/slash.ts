@@ -23,6 +23,7 @@ export class SlashMenu {
     if (c && Date.now() - c.at < 60000) return c.list;
     const list = await this.app.api.get<Command[]>(`/api/ws/${ws}/commands`);
     list.splice(1, 0, { kind: 'builtin', id: 'rename', name: 'rename', description: 'Rename this chat' });
+    list.splice(2, 0, { kind: 'builtin', id: 'note', name: 'note', description: 'Leave the agent a note for its next turn, without starting one' });
     this.app.store.commands.set(ws, { at: Date.now(), list });
     return list;
   }
@@ -137,6 +138,7 @@ export class SlashMenu {
       if (c.id === 'new') void app.newSession(cur.ws);
       else if (c.id === 'model') setTimeout(() => void app.models.open(), 0);
       else if (c.id === 'rename') app.startRename();
+      else if (c.id === 'note') app.dialogs.askFields('/note', 'The agent reads it at the start of its next turn; nothing runs now.', [{ id: 'text', label: 'Note', required: true }], (v) => void app.composer.note(v.text || ''));
       else void this.run(c, {});
       return;
     }

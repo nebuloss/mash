@@ -262,6 +262,21 @@ export class Composer {
     }
   }
 
+  /** Leaves the agent a note it reads next turn; starts nothing. */
+  async note(text: string): Promise<boolean> {
+    const cur = this.app.store.cur;
+    text = text.trim();
+    if (!cur || !text) return false;
+    try {
+      await this.app.api.post(Api.session(cur.ws, cur.sid) + '/notes', { text });
+      Toaster.show('Note left for the agent');
+      return true;
+    } catch (e) {
+      Toaster.show('Could not leave the note: ' + (e as Error).message, true);
+      return false;
+    }
+  }
+
   async send(): Promise<void> {
     const app = this.app;
     const cur = app.store.cur;
@@ -269,6 +284,11 @@ export class Composer {
     const text = app.ui.input.value.trim();
     if (!text && !this.pending.length && !this.skills.length) return;
     const { ws, sid } = cur;
+    const note = /^\/note\s+([\s\S]+)$/.exec(text);
+    if (note && !this.pending.length && !this.skills.length) {
+      if (await this.note(note[1] || '')) this.clearText(ws, sid);
+      return;
+    }
     if (text.startsWith('!') && text.length > 1 && !this.pending.length && !this.skills.length) {
       await this.runShell(ws, sid, text.slice(1).trim());
       return;

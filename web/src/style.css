@@ -658,3 +658,62 @@ body.drag-select, body.drag-select * { cursor: ns-resize !important; }
 .tool .t-ctl .icon-btn.danger { color: var(--error); }
 .tool .t-badge { font: 500 11.5px/16px var(--font); color: var(--on-tertiary-container); background: var(--tertiary-container); border-radius: 8px; padding: 2px 8px; margin-right: 4px; }
 .tool.suspended .t-state .spinner { animation-play-state: paused; opacity: .5; }
+
+/* ---- Requests: permissions, questions, GPG and SSH ---------------------- */
+.asks { padding: 0 16px; max-height: 55vh; overflow-y: auto; background: var(--surface); }
+.asks > * { max-width: 880px; margin: 8px auto 0; }
+.ask {
+  background: var(--surface-container-high); border-radius: var(--shape-l); padding: 14px 16px 10px;
+  box-shadow: inset 3px 0 0 var(--tertiary);
+}
+.ask.ask-permission { box-shadow: inset 3px 0 0 var(--primary); }
+.ask.sending { opacity: .6; }
+.ask-head { display: flex; gap: 12px; align-items: flex-start; }
+.ask-head > .icon { flex: none; color: var(--primary); margin-top: 2px; }
+.ask-title { min-width: 0; }
+.ask-h { font: 500 15px/22px var(--font); color: var(--on-surface); }
+.ask-sub { font: 400 13px/18px var(--font); color: var(--on-surface-variant); overflow-wrap: anywhere; }
+.ask-body { margin: 10px 0 0 36px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ask-code, .diff {
+  margin: 0; padding: 10px 12px; max-height: 260px; overflow: auto; border-radius: var(--shape-s);
+  background: var(--code-bg); color: var(--code-fg); font: 12.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.ask-file { font: 12.5px/18px var(--mono); color: var(--on-surface-variant); overflow-wrap: anywhere; }
+.ask-danger { color: var(--error); font: 500 13px/18px var(--font); }
+.ask-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 10px; }
+.ask-actions .grow, .grow { flex: 1; }
+.text-btn.danger { color: var(--error); }
+.text-btn.danger:hover { background: color-mix(in srgb, var(--error) 8%, transparent); }
+.ask-q { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ask-qtext { padding: 0; font: 500 14px/20px var(--font); color: var(--on-surface); }
+.ask-choices { display: flex; flex-direction: column; gap: 2px; }
+.ask-choices.row { flex-direction: row; gap: 8px; }
+.ask-choice { display: flex; gap: 10px; align-items: flex-start; padding: 6px 8px; border-radius: var(--shape-s); cursor: pointer; }
+.ask-choice:hover { background: color-mix(in srgb, var(--on-surface) 6%, transparent); }
+.ask-choice input { margin-top: 3px; accent-color: var(--primary); }
+.ask-choice-text { display: flex; flex-direction: column; font: 400 14px/20px var(--font); }
+.chip-btn {
+  border: 1px solid var(--outline); background: none; color: var(--on-surface); font: 500 13px/20px var(--font);
+  padding: 5px 16px; border-radius: var(--shape-s); cursor: pointer;
+}
+.chip-btn.on { background: var(--secondary-container); color: var(--on-secondary-container); border-color: transparent; }
+.ask-text {
+  width: 100%; box-sizing: border-box; font: 400 14px/20px var(--font); color: var(--on-surface); resize: vertical;
+  background: var(--surface-container-highest); border: 0; border-bottom: 1px solid var(--outline); border-radius: var(--shape-xs) var(--shape-xs) 0 0; padding: 8px 12px;
+}
+.ask-text:focus { outline: none; border-bottom: 2px solid var(--primary); }
+.ask-elsewhere {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 12px; border-radius: var(--shape-m);
+  background: var(--tertiary-container); color: var(--on-tertiary-container); font: 500 13px/20px var(--font);
+}
+.ask-elsewhere .icon { width: 18px; height: 18px; }
+.ask-elsewhere .text-btn { color: inherit; text-decoration: underline; padding: 2px 8px; }
+.badge.needs { background: var(--error); color: var(--on-error, #fff); padding: 0 6px; }
+.chip-status.warn { background: var(--error-container); color: var(--on-error-container); border: 0; cursor: pointer; padding: 0 12px; }
+
+/* ---- Diffs ---------------------------------------------------------------- */
+.diff { white-space: pre; }
+.diff span { display: block; }
+.d-add { background: color-mix(in srgb, var(--success) 22%, transparent); }
+.d-del { background: color-mix(in srgb, var(--error) 22%, transparent); }
+.d-skip { color: var(--on-surface-variant); font-style: italic; }

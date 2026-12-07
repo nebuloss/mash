@@ -320,3 +320,11 @@ func TestForwardedHeadersOnlyFromLocalProxy(t *testing.T) {
 		t.Fatalf("ignored the local proxy: %s", clientIP(r))
 	}
 }
+
+func TestJSONField(t *testing.T) {
+	t.Parallel()
+	b := []byte(`{"permission":{"id":"p1"},"request_id":"r"}`)
+	if jsonField(b, "permission.id") != "p1" || jsonField(b, "request_id") != "r" || jsonField(b, "x.y") != "" {
+		t.Fatal("bad field lookup")
+	}
+}

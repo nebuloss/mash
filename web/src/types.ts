@@ -15,6 +15,15 @@ export interface Session {
   updated_at: number;
   prompt_tokens?: number;
   completion_tokens?: number;
+  cost?: number;
+  todos?: Todo[];
+  summary_message_id?: string;
+}
+
+export interface Todo {
+  content: string;
+  status: 'pending' | 'in_progress' | 'completed';
+  active_form?: string;
 }
 
 export interface TextPart { type: 'text'; data: { text: string } }
@@ -66,6 +75,75 @@ export interface Snapshot {
   workspaces?: Workspace[];
   /** Per project, what each crush terminal shows: client id -> session id. */
   views?: Record<string, Record<string, string>>;
+  /** Requests waiting for an answer: permissions, questions, GPG, SSH. */
+  prompts?: PendingPrompt[];
+}
+
+/** A request crush is waiting on, as the event stream or a snapshot gives it. */
+export interface PendingPrompt {
+  ws: string;
+  type: string;
+  data: unknown;
+  at?: string;
+}
+
+export type GrantAction = 'allow' | 'allow_session' | 'deny';
+
+export interface PermissionRequest {
+  id: string;
+  session_id: string;
+  tool_call_id: string;
+  tool_name: string;
+  description?: string;
+  action?: string;
+  params?: unknown;
+  path?: string;
+  danger?: string;
+}
+
+export interface QuestionChoice { id: string; label: string; description?: string }
+
+export interface QuestionItem {
+  id: string;
+  type: 'yes_no' | 'single_choice' | 'multi_choice' | 'free_text';
+  label?: string;
+  question: string;
+  description?: string;
+  choices?: QuestionChoice[];
+}
+
+export interface QuestionRequest {
+  id: string;
+  session_id: string;
+  tool_call_id?: string;
+  questions: QuestionItem[];
+  confirm_title?: string;
+  confirm_description?: string;
+}
+
+export interface QuestionAnswer {
+  request_id: string;
+  selected_ids?: string[];
+  fill_in_text?: string;
+  yes?: boolean;
+}
+
+export interface PinentryRequest {
+  id: string;
+  prompt?: string;
+  kind?: 'passphrase' | 'pin';
+  key?: { card_number?: string; key_id?: string; fingerprint?: string; holder?: string };
+  retry_count?: number;
+  error?: string;
+}
+
+export interface SSHRequest {
+  id: string;
+  prompt?: string;
+  key_info?: string;
+  kind?: 'password' | 'confirm' | 'touch';
+  title?: string;
+  message?: string;
 }
 
 export interface LiveEvent {
@@ -104,6 +182,7 @@ export interface ChatModel {
   model: string;
   name?: string;
   reasoning_effort?: string;
+  context_window?: number;
 }
 
 /** A command crush runs: a process group in the project. */

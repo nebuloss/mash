@@ -42,6 +42,8 @@ export class Sidebar {
   render(): void {
     const nav = this.app.ui.projects;
     const store = this.store;
+    // Unread chats count in the tab title.
+    this.app.attention?.update();
     // Re-rendering replaces the rows: keep the keyboard focus on the same one.
     const focused = (document.activeElement as Element | null)?.closest?.('#projects .tree-row') as HTMLElement | null;
     const focusKey = focused?.dataset.key ?? null;
@@ -167,6 +169,11 @@ export class Sidebar {
       const c = el('span', 'count', String(kids.length));
       c.title = kids.length + (kids.length > 1 ? ' subagents' : ' subagent');
       b.append(c);
+    }
+    if (this.app.prompts.waiting(ws, s.id)) {
+      const w = el('span', 'badge needs', '!');
+      w.title = 'Waiting for you: a permission or a question';
+      b.append(w);
     }
     const dot = el('span', 'dot' + (s.is_busy ? ' busy' : store.unread.has(key) ? ' unread' : ''));
     if (dot.className !== 'dot') b.append(dot);
@@ -417,6 +424,8 @@ export class Sidebar {
       { icon: 'open', label: folded ? 'Unfold' : 'Fold', kbd: folded ? '→' : '←', run: () => this.toggleFold(w) },
       '-',
       { icon: 'copy', label: 'Copy path', run: () => Clipboard.copy(w.path) },
+      '-',
+      ...this.app.modes.entries(w.id),
     ];
   }
 

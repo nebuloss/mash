@@ -11,6 +11,9 @@ import { Markdown } from './markdown';
 import { ContextMenu } from './menu';
 import { ModelPicker } from './models';
 import { ProcControls } from './procs';
+import { Prompts } from './prompts';
+import { Attention } from './attention';
+import { ModeSwitch } from './mode';
 import { QueueView } from './queue';
 import { Selection } from './selection';
 import { Sidebar } from './sidebar';
@@ -52,6 +55,9 @@ export class MashApp {
   readonly composer = new Composer(this);
   readonly queue = new QueueView(this);
   readonly procs = new ProcControls(this);
+  readonly attention = new Attention(this);
+  readonly prompts = new Prompts(this);
+  readonly modes = new ModeSwitch(this);
   readonly keyboard = new Keyboard(this);
   readonly theme = new Theme(this.ui.theme);
   private readonly live = new LiveStream('/api/events', {
@@ -108,7 +114,12 @@ export class MashApp {
     const before = new Set(store.workspaces.map((w) => w.id));
     store.workspaces = (m.workspaces || []).slice().sort((a, b) => Fmt.base(a.path).localeCompare(Fmt.base(b.path)));
     store.views = m.views || {};
-    for (const w of store.workspaces) if (!before.has(w.id) || !store.sessions[w.id]) void this.loadSessions(w.id);
+    this.prompts.setAll(m.prompts);
+    for (const w of store.workspaces) {
+      if (before.has(w.id) && store.sessions[w.id]) continue;
+      void this.loadSessions(w.id);
+      void this.modes.load(w.id);
+    }
     for (const id of Object.keys(store.sessions)) if (!store.workspace(id)) delete store.sessions[id];
     if (store.cur && !store.workspace(store.cur.ws)) {
       store.cur = null;
@@ -126,6 +137,11 @@ export class MashApp {
     const store = this.store;
     const d = m.data;
     if (!d) return;
+    if (this.prompts.onEvent(m)) return;
+    if (m.type === 'permission_mode_changed') {
+      this.modes.set(m.ws, (d as { mode?: string }).mode);
+      return;
+    }
     if (m.type === 'session') {
       const s = d as Session;
       // Merged: the event leaves out what only REST reads say (is_busy).
@@ -167,6 +183,11 @@ export class MashApp {
       if (!store.isCur(m.ws, sid)) {
         store.unread.add(Store.key(m.ws, sid));
         this.sidebar.render();
+      }
+      if (!Store.isChild(sid)) {
+        const rc = d as { text?: string; error?: string; cancelled?: boolean };
+        const title = store.sessionOf(m.ws, sid)?.title || 'A chat';
+        if (!rc.cancelled) this.attention.ping('done', (rc.error ? 'Failed: ' : 'Done: ') + title, (rc.error || rc.text || '').slice(0, 160));
       }
       // A follow-up may already have started: let crush say.
       setTimeout(() => void this.refreshSession(m.ws, sid), 800);
@@ -261,6 +282,8 @@ export class MashApp {
     this.queue.reset();
     void this.queue.load();
     this.procs.reset();
+    this.prompts.render();
+    this.attention.update();
     void this.loadMessages();
     if (Store.isChild(sid)) void this.subagents.fetch(sid);
     void this.models.load();
@@ -289,6 +312,7 @@ export class MashApp {
       store.setMessages(list);
       for (const e of loading.events) this.applyMessage(e.op, e.m);
       this.chat.renderAll(true);
+      this.prompts.render();
       // Crush's session list omits subagents: learn this chat's from its calls.
       this.subagents.learn(list);
     } catch (e) {

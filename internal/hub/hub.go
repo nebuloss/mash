@@ -55,6 +55,8 @@ type Hub struct {
 	// views records which session each other client (a TUI) is viewing,
 	// per workspace: views[ws][clientID] = sessionID.
 	views map[string]map[string]string
+	// prompts holds the requests waiting for an answer, per workspace.
+	prompts map[string]map[promptKey]*openPrompt
 }
 
 // stream is mash's attachment to one workspace. Each has its own client
@@ -80,6 +82,7 @@ func New(c *crush.Client) *Hub {
 		streams: map[string]*stream{},
 		idle:    map[string]time.Time{},
 		views:   map[string]map[string]string{},
+		prompts: map[string]map[promptKey]*openPrompt{},
 	}
 }
 
@@ -305,6 +308,7 @@ type Out struct {
 	Error      string                       `json:"error,omitempty"`
 	Workspaces []crush.Workspace            `json:"workspaces,omitempty"`
 	Views      map[string]map[string]string `json:"views,omitempty"`
+	Prompts    []Prompt                     `json:"prompts,omitempty"`
 }
 
 func (h *Hub) handle(ws, own string, raw json.RawMessage) {
@@ -349,9 +353,12 @@ func (h *Hub) handle(ws, own string, raw json.RawMessage) {
 			}
 		}
 		return
-	case "lsp_event", "mcp_event", "skills_event", "config_changed", "update_available", "host_theme":
+	case "skills_event", "config_changed", "update_available", "host_theme":
 		return // Not shown in mash.
 	}
+	h.mu.Lock()
+	h.notePromptLocked(ws, ev.Type, data)
+	h.mu.Unlock()
 	b, err := json.Marshal(Out{Kind: "event", WS: ws, Type: ev.Type, Op: ev.Payload.Type, Data: data})
 	if err != nil {
 		return
@@ -376,7 +383,7 @@ func (h *Hub) isOwn(id string) bool {
 // the ones no terminal is in, so this is the set of projects open in a
 // crush terminal, start screen included.
 func (h *Hub) snapshotLocked() []byte {
-	o := Out{Kind: "snapshot", Running: h.running, Workspaces: h.workspaces, Views: h.views}
+	o := Out{Kind: "snapshot", Running: h.running, Workspaces: h.workspaces, Views: h.views, Prompts: h.promptsLocked()}
 	if h.lastErr != nil && !errors.Is(h.lastErr, crush.ErrNotRunning) {
 		o.Error = h.lastErr.Error()
 	}

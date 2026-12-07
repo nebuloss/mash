@@ -34,8 +34,10 @@ export class Header {
       ui.subtitle.textContent = w.path + used;
       ui.subtitle.title = w.path;
     }
-    document.title = s ? `${s.title || 'Session'} · crush` : 'mash';
+    this.app.attention.setTitle(s ? `${s.title || 'Session'} · crush` : 'mash');
     ui.status.replaceChildren();
+    const mode = store.cur && this.app.modes.chip(store.cur.ws);
+    if (mode) ui.status.append(mode);
     if (s?.is_busy) {
       const chip = el('span', 'chip-status');
       chip.append(el('span', 'spinner'), document.createTextNode('Working'));

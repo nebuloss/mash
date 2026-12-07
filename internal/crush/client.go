@@ -382,3 +382,27 @@ func (c *Client) Events(ctx context.Context, ws, clientID string, fn func(json.R
 	}
 	return ctx.Err()
 }
+
+// Raw sends a request with a JSON body as given and returns crush's
+// status and body as they are, for endpoints mash only relays. Only a
+// failure to reach crush is an error.
+func (c *Client) Raw(ctx context.Context, method, path string, body []byte) (int, []byte, error) {
+	var rd io.Reader
+	if body != nil {
+		rd = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.url(path, nil), rd)
+	if err != nil {
+		return 0, nil, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return 0, nil, wrapDial(err)
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	return resp.StatusCode, b, err
+}

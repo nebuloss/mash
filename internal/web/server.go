@@ -103,6 +103,8 @@ func New(c *crush.Client, h *hub.Hub, store Store, logins *Logins, maxUpload int
 	srv.mux.HandleFunc("GET /api/ws/{ws}/sessions/{sid}/model", srv.requireAuth(srv.handleSessionModel))
 	srv.mux.HandleFunc("POST /api/ws/{ws}/sessions/{sid}/model", srv.requireAuth(srv.handleSetSessionModel))
 
+	srv.routeRelays()
+
 	srv.mux.HandleFunc("GET /api/logins", srv.requireAuth(srv.handleLogins))
 	srv.mux.HandleFunc("DELETE /api/logins/{id}", srv.requireAuth(srv.handleRemoveLogin))
 	srv.mux.HandleFunc("DELETE /api/logins", srv.requireAuth(srv.handleRemoveAllLogins))

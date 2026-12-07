@@ -361,6 +361,9 @@ func (srv *Server) handleSessionModel(w http.ResponseWriter, r *http.Request) {
 	if name, _ := model["name"].(string); name != "" {
 		out["name"] = name
 	}
+	if cw, ok := model["context_window"].(float64); ok && cw > 0 {
+		out["context_window"] = cw
+	}
 	writeJSON(w, out)
 }
 

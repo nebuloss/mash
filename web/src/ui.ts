@@ -23,6 +23,7 @@ export class Ui {
   readonly messages = byId('messages');
   readonly queued = byId('queued');
   readonly empty = byId('empty');
+  readonly asks = byId('asks');
   readonly composer = byId<HTMLFormElement>('composer');
   readonly composerRow = this.composer.querySelector('.composer-row') as HTMLElement;
   readonly readonly = byId('readonly');
