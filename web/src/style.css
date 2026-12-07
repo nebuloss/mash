@@ -1055,17 +1055,17 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
   --z-side: #1a1820; --z-tabs: #17151c; --z-bar: #1e1b24; --z-chat: #121016;
   --z-line: #2f2b36; --z-field: #221f29; --z-field-line: #3a3542;
   --z-shadow: 0 1px 0 var(--z-line), 0 6px 16px -6px rgba(0, 0, 0, .55);
-  --z-tint: color-mix(in srgb, var(--primary) 7%, var(--z-bar));
+  --z-tint: color-mix(in srgb, var(--primary) 9%, var(--z-bar));
 }
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
-    --z-side: #f1ebf6; --z-tabs: #e9e2f0; --z-bar: #f7f2fb; --z-chat: #fefcff;
+    --z-side: #efe8f5; --z-tabs: #e6dfee; --z-bar: #f2ebf8; --z-chat: #fefcff;
     --z-line: #e0d8e8; --z-field: #ffffff; --z-field-line: #dcd3e6;
     --z-shadow: 0 1px 0 var(--z-line), 0 6px 16px -8px rgba(60, 30, 110, .18);
   }
 }
 :root[data-theme="light"] {
-  --z-side: #f1ebf6; --z-tabs: #e9e2f0; --z-bar: #f7f2fb; --z-chat: #fefcff;
+  --z-side: #efe8f5; --z-tabs: #e6dfee; --z-bar: #f2ebf8; --z-chat: #fefcff;
   --z-line: #e0d8e8; --z-field: #ffffff; --z-field-line: #dcd3e6;
   --z-shadow: 0 1px 0 var(--z-line), 0 6px 16px -8px rgba(60, 30, 110, .18);
 }
@@ -1097,3 +1097,6 @@ body { background: var(--z-side); }
 .side-pane { background: var(--z-chat); }
 .side-head { background: linear-gradient(180deg, var(--z-tint), var(--z-bar)); box-shadow: var(--z-shadow); position: relative; z-index: 2; }
 .splitter { background: var(--z-line); }
+
+/* The hint stays on one line, cut short on a narrow screen. */
+.composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
