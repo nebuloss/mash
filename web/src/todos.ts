@@ -109,8 +109,7 @@ export class TodoStrip {
     box.replaceChildren();
     this.drawer = null;
     const done = todos.filter((t) => t.status === 'completed').length;
-    // A finished list says nothing more once the agent moved on.
-    box.hidden = !todos.length || (done === todos.length && !this.app.store.current()?.is_busy && !this.expanded);
+    box.hidden = !todos.length;
     box.classList.toggle('open', this.expanded);
     if (box.hidden) return;
     const now = todos.find((t) => t.status === 'in_progress');

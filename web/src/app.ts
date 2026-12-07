@@ -1,3 +1,4 @@
+import { Updater } from './updater';
 import { ImageViewer } from './viewer';
 import { Api } from './api';
 import { ChatView } from './chat';
@@ -71,6 +72,7 @@ export class MashApp {
   readonly procs = new ProcControls(this);
   readonly attention = new Attention(this);
   readonly viewer = new ImageViewer();
+  private updater: Updater | null = null;
   readonly prompts = new Prompts(this);
   readonly modes = new ModeSwitch(this);
   readonly todos = new TodoStrip(this);
@@ -135,6 +137,10 @@ export class MashApp {
   }
 
   private onSnapshot(m: Snapshot): void {
+    // A fresh snapshot follows a reconnect, as after mash restarted for an
+    // update: is this page still the server's?
+    if (this.updater) void this.updater.check();
+    else this.updater = new Updater(this);
     const store = this.store;
     store.running = m.running;
     const before = new Set(store.workspaces.map((w) => w.id));

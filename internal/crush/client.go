@@ -112,6 +112,16 @@ type Session struct {
 	UpdatedAt        int64   `json:"updated_at"`
 	IsBusy           bool    `json:"is_busy"`
 	AttachedClients  int     `json:"attached_clients"`
+	// The agent's to-do list, which only crush keeps: without it here, a
+	// page opened later would not see it.
+	Todos []Todo `json:"todos,omitempty"`
+}
+
+// Todo is one step of an agent's to-do list.
+type Todo struct {
+	Content    string `json:"content"`
+	Status     string `json:"status"`
+	ActiveForm string `json:"active_form,omitempty"`
 }
 
 // Attachment is a file sent with a prompt. Content is base64 in JSON.

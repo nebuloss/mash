@@ -1100,3 +1100,8 @@ body { background: var(--z-side); }
 
 /* The hint stays on one line, cut short on a narrow screen. */
 .composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* A new mash is out and the page cannot reload itself without losing
+   something: it offers to. */
+.update-bar { position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 65; display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 16px; border-radius: var(--shape-full); background: var(--primary-container); color: var(--on-primary-container); box-shadow: 0 4px 16px rgba(0, 0, 0, .25); font: 500 14px/20px var(--font); white-space: nowrap; }
+.update-bar .text-btn { color: inherit; }

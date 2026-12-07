@@ -29,6 +29,11 @@ export class Prompts {
   private readonly sending = new Set<string>();
   /** Typed answers survive a re-render. */
   private readonly drafts = new Map<string, Map<string, unknown>>();
+
+  /** Some question is partly answered: a reload would lose it. */
+  hasDrafts(): boolean {
+    return [...this.drafts.values()].some((d) => d.size > 0);
+  }
   private readonly box: HTMLElement;
 
   constructor(private readonly app: MashApp) {
