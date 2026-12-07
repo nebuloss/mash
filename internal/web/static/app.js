@@ -22,6 +22,10 @@
     chevDown: svg("M16.59 8.59L12 13.17 7.41 8.59 6 10l6 6 6-6z", "chev"),
     chevRight: svg("M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z", "icon sub-open"),
     assignment: svg("M19 3h-4.18C14.4 1.84 13.3 1 12 1c-1.3 0-2.4.84-2.82 2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm2 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z"),
+    folder: svg("M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z", "icon t-icon"),
+    chat: svg("M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H6l-2 2V4h16v12z", "icon t-icon"),
+    botSm: svg("M20 9V7c0-1.1-.9-2-2-2h-3c0-1.66-1.34-3-3-3S9 3.34 9 5H6c-1.1 0-2 .9-2 2v2c-1.66 0-3 1.34-3 3s1.34 3 3 3v4c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2v-4c1.66 0 3-1.34 3-3s-1.34-3-3-3zM7.5 11.5c0-.83.67-1.5 1.5-1.5s1.5.67 1.5 1.5S9.83 13 9 13s-1.5-.67-1.5-1.5zM16 17H8v-2h8v2zm-1-4c-.83 0-1.5-.67-1.5-1.5S14.17 10 15 10s1.5.67 1.5 1.5S15.83 13 15 13z", "icon t-icon"),
+    caret: svg("M10 17l5-5-5-5v10z", "icon caret"),
     eye: svg("M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"),
   };
   // Tools that start a subagent; its session id is "<message id>$$<call id>".
@@ -40,6 +44,9 @@
     unread: new Set(), // "ws/sid"
     open: new Set(), // keys of expanded <details>
     expanded: new Set(), // project ids showing all sessions
+    folded: new Set(JSON.parse(localStorage.getItem("folded") || "[]")), // collapsed project paths
+    openChats: new Set(), // chats whose subagents are unfolded by hand
+    shutChats: new Set(), // chats whose subagents are folded by hand
     pending: [], // files waiting to be sent: {file, url}
     sending: false,
     connected: false,
@@ -308,6 +315,7 @@
       st.children.set(sid, s);
       if (!st.cur || st.cur.ws !== ws) return;
       updateSubCard(sid);
+      renderSidebar();
       if (st.cur.sid === sid) { renderHeader(); renderComposer(); renderTyping(); }
     } catch {
       st.fetchedChild.delete(sid);
@@ -324,6 +332,10 @@
       st.results.clear();
       for (const m of list) { st.msgs.set(m.id, m); indexResults(m); }
       renderAll(true);
+      // Crush's session list omits subagents: learn this chat's from its calls.
+      for (const m of list)
+        for (const p of m.parts || [])
+          if (p.type === "tool_call" && SUBAGENT_TOOLS.has(p.data.name)) fetchChild(childId(m, p.data));
     } catch (e) {
       if (isCur(ws, sid)) toast("Could not load messages: " + e.message, true);
     }
@@ -341,55 +353,88 @@
   }
 
   // ---- Sidebar --------------------------------------------------------
+  // The drawer is a tree: project > chats > subagents.
   function renderSidebar() {
     const nav = $("projects");
     nav.replaceChildren();
     for (const w of st.workspaces) {
-      const box = el("div", "project");
-      const head = el("div", "project-head");
-      const name = el("span", "name", base(w.path));
-      name.title = w.path;
-      const add = el("button", "icon-btn");
+      const folded = st.folded.has(w.path);
+      const box = el("div", "tree-project" + (folded ? " folded" : ""));
+      const head = el("div", "tree-row project-row state");
+      head.innerHTML = ICON.caret + ICON.folder;
+      const name = el("span", "label", base(w.path));
+      head.title = w.path;
+      head.onclick = () => {
+        folded ? st.folded.delete(w.path) : st.folded.add(w.path);
+        try { localStorage.setItem("folded", JSON.stringify([...st.folded])); } catch {}
+        renderSidebar();
+      };
+      const add = el("button", "icon-btn add");
       add.type = "button";
-      add.title = "New session in " + base(w.path);
+      add.title = "New chat in " + base(w.path);
       add.innerHTML = ICON.plus;
-      add.onclick = () => newSession(w.id);
+      add.onclick = (e) => { e.stopPropagation(); newSession(w.id); };
       head.append(name, add);
       box.append(head);
 
-      const all = (st.sessions[w.id] || []).slice();
-      const tops = all.filter((s) => !s.parent_session_id).sort((a, b) => b.updated_at - a.updated_at);
-      // Crush's list leaves subagents out; the page learns of them itself.
-      const kids = [...st.children.values()].filter((k) => all.some((t) => t.id === k.parent_session_id));
-      const viewed = Object.values(st.views[w.id] || {});
-      const limit = st.expanded.has(w.id) ? Infinity : 6;
-      let shown = 0;
-      for (const s of tops) {
-        const important = s.is_busy || viewed.includes(s.id) || isCur(w.id, s.id);
-        if (shown >= limit && !important) continue;
-        shown++;
-        box.append(sessionRow(w.id, s, viewed, false));
-        for (const k of kids.filter((k) => k.parent_session_id === s.id).sort((a, b) => a.created_at - b.created_at)) {
-          if (k.is_busy || isCur(w.id, k.id) || isCur(w.id, s.id)) box.append(sessionRow(w.id, k, viewed, true));
+      if (!folded) {
+        const group = el("div", "tree-group");
+        const tops = (st.sessions[w.id] || []).filter((s) => !s.parent_session_id).sort((a, b) => b.updated_at - a.updated_at);
+        const viewed = Object.values(st.views[w.id] || {});
+        const limit = st.expanded.has(w.id) ? Infinity : 8;
+        let shown = 0;
+        for (const s of tops) {
+          const kids = [...st.children.values()].filter((k) => k.parent_session_id === s.id).sort((a, b) => a.created_at - b.created_at);
+          const watching = isCur(w.id, s.id) || kids.some((k) => isCur(w.id, k.id));
+          const important = s.is_busy || viewed.includes(s.id) || watching || kids.some((k) => k.is_busy);
+          if (shown >= limit && !important) continue;
+          shown++;
+          group.append(chatRow(w.id, s, viewed, kids, watching));
+          const open = kids.length && !st.shutChats.has(s.id) && (watching || st.openChats.has(s.id) || kids.some((k) => k.is_busy));
+          if (open) {
+            const sub = el("div", "tree-group");
+            for (const k of kids) sub.append(subRow(w.id, k));
+            group.append(sub);
+          }
         }
+        if (tops.length > shown) {
+          const more = el("button", "show-more", `Show ${tops.length - shown} more`);
+          more.type = "button";
+          more.onclick = () => { st.expanded.add(w.id); renderSidebar(); };
+          group.append(more);
+        }
+        if (!tops.length) group.append(el("div", "empty-note", "No chats yet"));
+        box.append(group);
       }
-      if (tops.length > shown) {
-        const more = el("button", "show-more", `Show ${tops.length - shown} more`);
-        more.type = "button";
-        more.onclick = () => { st.expanded.add(w.id); renderSidebar(); };
-        box.append(more);
-      }
-      if (!tops.length) box.append(el("div", "empty-note", "No sessions yet"));
       nav.append(box);
     }
   }
 
-  function sessionRow(ws, s, viewed, child) {
-    const b = el("button", "nav-item state" + (child ? " child" : "") + (isCur(ws, s.id) ? " active" : ""));
-    b.type = "button";
-    if (child) b.insertAdjacentHTML("beforeend", ICON.bot);
-    const t = el("span", "label", s.title || (child ? "Subagent" : "New Session"));
-    b.append(t);
+  function chatRow(ws, s, viewed, kids, watching) {
+    const b = el("div", "tree-row chat-row state" + (isCur(ws, s.id) ? " active" : ""));
+    b.tabIndex = 0;
+    b.setAttribute("role", "button");
+    if (kids.length) {
+      const open = !st.shutChats.has(s.id) && (watching || st.openChats.has(s.id) || kids.some((k) => k.is_busy));
+      const t = el("button", "twisty" + (open ? " open" : ""));
+      t.type = "button";
+      t.title = open ? "Hide subagents" : "Show subagents";
+      t.innerHTML = ICON.caret;
+      t.onclick = (e) => {
+        e.stopPropagation();
+        if (open) { st.shutChats.add(s.id); st.openChats.delete(s.id); }
+        else { st.openChats.add(s.id); st.shutChats.delete(s.id); }
+        renderSidebar();
+      };
+      b.append(t);
+    } else b.append(el("span", "twisty-space"));
+    b.insertAdjacentHTML("beforeend", ICON.chat);
+    b.append(el("span", "label", s.title || "New chat"));
+    if (kids.length) {
+      const c = el("span", "count", String(kids.length));
+      c.title = kids.length + (kids.length > 1 ? " subagents" : " subagent");
+      b.append(c);
+    }
     const dot = el("span", "dot" + (s.is_busy ? " busy" : st.unread.has(keyOf(ws, s.id)) ? " unread" : ""));
     if (dot.className !== "dot") b.append(dot);
     if (viewed.includes(s.id)) {
@@ -399,6 +444,17 @@
     }
     b.append(el("span", "meta", ago(s.updated_at)));
     b.onclick = () => select(ws, s.id);
+    b.onkeydown = (e) => { if (e.key === "Enter") select(ws, s.id); };
+    return b;
+  }
+
+  function subRow(ws, k) {
+    const b = el("button", "tree-row sub-row state" + (isCur(ws, k.id) ? " active" : ""));
+    b.type = "button";
+    b.insertAdjacentHTML("beforeend", ICON.botSm);
+    b.append(el("span", "label", k.title || "Subagent"));
+    if (k.is_busy) b.append(el("span", "spinner"));
+    b.onclick = () => select(ws, k.id);
     return b;
   }
 
