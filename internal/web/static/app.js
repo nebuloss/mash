@@ -1301,9 +1301,15 @@
       okBtn.textContent = ok;
       okBtn.classList.toggle("danger", !!danger);
       $("confirm-dialog").classList.toggle("danger", !!danger);
+      let settled = false;
       const done = (v) => {
+        if (settled) return;
+        settled = true;
         okBtn.onclick = $("confirm-cancel").onclick = null;
         document.removeEventListener("keydown", onKey, true);
+        // Clear the cancel hook first: closeDialog would otherwise call it
+        // and turn a confirmation into a cancel.
+        pendingCancel = null;
         closeDialog();
         resolve(v);
       };
