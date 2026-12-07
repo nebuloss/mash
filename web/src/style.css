@@ -752,9 +752,10 @@ body.drag-select, body.drag-select * { cursor: ns-resize !important; }
 .banner .text-btn { color: inherit; text-decoration: underline; }
 
 /* ---- The agent's to-do list ------------------------------------------------- */
-/* Under the top bar, lined up with the title; the whole list unfolds from
-   it over the chat, so the messages do not move. */
-.todos { position: relative; z-index: 6; padding: 0 12px 0 16px; background: var(--surface); cursor: pointer; flex: none; }
+/* Part of the top bar, lined up with the title: unfolded, the bar grows
+   down to show the whole list and the chat makes room. */
+.todos { position: relative; padding: 0 12px 0 16px; background: var(--surface); cursor: pointer; flex: none; touch-action: pan-x; user-select: none; }
+.appbar { touch-action: pan-x; }
 .todos-head {
   display: flex; align-items: center; gap: 10px; padding: 0 0 8px; min-height: 24px;
   color: var(--on-surface-variant); font: 500 13px/20px var(--font);
@@ -765,7 +766,11 @@ body.drag-select, body.drag-select * { cursor: ns-resize !important; }
 .todos-bar { flex: none; width: 56px; height: 4px; border-radius: 2px; background: var(--surface-container-highest); overflow: hidden; }
 .todos-bar > span { display: block; height: 100%; background: var(--primary); }
 .todos-now { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.todos-list { position: absolute; top: 100%; left: 8px; width: min(640px, calc(100% - 16px)); box-sizing: border-box; margin: 0; max-height: 50vh; overflow-y: auto; overscroll-behavior: contain; padding: 10px 16px 10px 40px; border-radius: var(--shape-l); background: var(--surface-container); box-shadow: 0 6px 20px rgba(0, 0, 0, .18); font: 400 13.5px/22px var(--font); color: var(--on-surface); cursor: default; }
+.todos-drawer { overflow: hidden; height: 0; transition: height .22s var(--ease); }
+.todos-drawer.dragging { transition: none; }
+.todos-list { margin: 0; max-height: 50vh; overflow-y: auto; overscroll-behavior: contain; padding: 2px 8px 10px 36px; font: 400 13.5px/22px var(--font); color: var(--on-surface); cursor: default; user-select: text; touch-action: pan-y; }
+.todos-grip { width: 32px; height: 4px; margin: 0 auto 6px; border-radius: 2px; background: var(--outline-variant); }
+.todos:hover .todos-grip, .todos.open .todos-grip { background: var(--outline); }
 .todo.completed { color: var(--on-surface-variant); text-decoration: line-through; }
 .todo.in_progress { font-weight: 600; color: var(--primary); }
 
