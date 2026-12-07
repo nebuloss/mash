@@ -955,3 +955,26 @@ body.drag-select, body.drag-select * { cursor: ns-resize !important; }
 body.reordering, body.reordering * { cursor: grabbing !important; user-select: none; }
 #projects .chat-row.drop-before { box-shadow: inset 0 2px 0 var(--primary); }
 #projects .chat-row.drop-after { box-shadow: inset 0 -2px 0 var(--primary); }
+
+/* ---- Two views side by side ---- */
+.workarea { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.panes { flex: 1; min-height: 0; display: flex; --side: 45%; }
+.panes > .main { flex: 1; min-width: 0; }
+.app.split #splitter { display: block; }
+.splitter { flex: none; width: 5px; cursor: col-resize; background: var(--outline-variant); touch-action: none; }
+.splitter:hover { background: var(--primary); }
+.side-pane { flex: 0 0 var(--side); min-width: 0; display: flex; flex-direction: column; background: var(--surface); }
+.side-pane[hidden] { display: none; }
+.app.side-left .side-pane { order: -2; }
+.app.side-left .splitter { order: -1; }
+.side-head { display: flex; align-items: center; gap: 4px; padding: 8px 8px 8px 16px; min-height: 56px; box-sizing: border-box; }
+.side-title { flex: 1; min-width: 0; cursor: pointer; }
+.side-name { font: 400 18px/24px var(--font-display, inherit); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-sub { font-size: 12px; color: var(--on-surface-variant); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 20px 16px; }
+.side-body .project-view { max-width: none; }
+.side-body .home-grid { grid-template-columns: 1fr; }
+.side-messages { max-width: 860px; margin: 0 auto; }
+.side-foot { flex: none; margin: 8px 16px 16px; padding: 14px 20px; border-radius: 28px; border: 1px dashed var(--outline); background: none; color: var(--on-surface-variant); font: inherit; text-align: left; cursor: pointer; }
+.side-foot:hover { background: var(--surface-container-high); color: var(--on-surface); border-style: solid; }
+.tab.beside { box-shadow: inset 0 -2px 0 var(--outline); color: var(--on-surface); }

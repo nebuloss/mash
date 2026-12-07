@@ -6,6 +6,7 @@ import type { MenuEntry } from './menu';
 import { NewSubagent } from './newsub';
 import { ProjectView } from './project';
 import { Store } from './store';
+import { SidePane } from './side';
 import { Ui } from './ui';
 import type { Message, ToolResult } from './types';
 
@@ -58,11 +59,27 @@ export class Tabs {
   }
 
   private wsOf(t: Tab): string | null {
+    if (ProjectView.isHome(t.sid)) return '';
     return this.app.store.workspaces.find((w) => w.path === t.path)?.id || null;
   }
 
+  /** Every view but a subagent's draft has a tab. */
   private static real(sid: string): boolean {
-    return !!sid && !ProjectView.is(sid) && !ProjectView.isHome(sid) && !NewSubagent.isDraft(sid);
+    return !!sid && !NewSubagent.isDraft(sid);
+  }
+
+  /** A tab's identity: the chat, or the page; one page per project. */
+  private static key(sid: string, path: string): string {
+    return ProjectView.is(sid) ? 'p:' + path : sid;
+  }
+
+  private find(sid: string, path: string): Tab | undefined {
+    const k = Tabs.key(sid, path);
+    return this.tabs.find((t) => Tabs.key(t.sid, t.path) === k);
+  }
+
+  private static isPage(t: Tab): boolean {
+    return ProjectView.is(t.sid) || ProjectView.isHome(t.sid);
   }
 
   /** The next chat opened goes to a new tab. */
@@ -73,11 +90,13 @@ export class Tabs {
   /** Opens a chat in a new tab behind the one shown (a middle click). */
   openBehind(ws: string, sid: string): void {
     if (!Tabs.real(sid)) return;
-    if (!this.tabs.some((t) => t.sid === sid)) {
-      const cur = this.app.store.cur?.sid || '';
-      const at = this.tabs.findIndex((x) => x.sid === cur);
-      this.tabs.splice(at < 0 ? this.tabs.length : at + 1, 0, { sid, path: this.app.store.workspace(ws)?.path || '', used: Date.now() });
-      this.trim(cur);
+    const path = this.app.store.workspace(ws)?.path || '';
+    if (!this.find(sid, path)) {
+      const cur = this.app.store.cur;
+      const curTab = cur ? this.find(cur.sid, this.app.store.workspace(cur.ws)?.path || '') : undefined;
+      const at = curTab ? this.tabs.indexOf(curTab) : -1;
+      this.tabs.splice(at < 0 ? this.tabs.length : at + 1, 0, { sid, path, used: Date.now() });
+      this.trim(cur?.sid || '');
       this.save();
     }
     this.render();
@@ -92,14 +111,17 @@ export class Tabs {
       return;
     }
     const path = this.app.store.workspace(ws)?.path || '';
-    const t = this.tabs.find((x) => x.sid === sid);
-    const shown = this.tabs.findIndex((x) => x.sid === this.prev);
+    const t = this.find(sid, path);
+    const shown = this.tabs.findIndex((x) => Tabs.key(x.sid, x.path) === this.prev);
+    // The tab of the pane beside is not the one to replace.
+    const side = this.app.side.current();
+    const shownIsSide = shown >= 0 && !!side && Tabs.key(side.sid, this.app.store.workspace(side.ws)?.path || '') === this.prev;
     if (t) {
       t.used = Date.now();
       t.path = path || t.path;
-    } else if (shown >= 0 && !fresh) {
+    } else if (shown >= 0 && !fresh && !shownIsSide) {
       // Where the shown chat was, as a link opens in a browser tab.
-      this.cache.delete(this.prev);
+      this.cache.delete(this.tabs[shown]!.sid);
       this.tabs[shown] = { sid, path, used: Date.now() };
     } else {
       this.tabs.splice(shown < 0 ? this.tabs.length : shown + 1, 0, { sid, path, used: Date.now() });
@@ -129,7 +151,7 @@ export class Tabs {
   /** Keeps the open chat's messages before another is shown. */
   leaving(): void {
     const cur = this.app.store.cur;
-    this.prev = cur && Tabs.real(cur.sid) ? cur.sid : '';
+    this.prev = cur && Tabs.real(cur.sid) ? Tabs.key(cur.sid, this.app.store.workspace(cur.ws)?.path || '') : '';
     if (!cur || !this.tabs.some((t) => t.sid === cur.sid) || !this.app.store.msgs.size) return;
     this.cache.set(cur.sid, { msgs: new Map(this.app.store.msgs), results: new Map(this.app.store.results) });
   }
@@ -144,32 +166,40 @@ export class Tabs {
     return true;
   }
 
-  close(sid: string): void {
-    const i = this.tabs.findIndex((t) => t.sid === sid);
-    if (i < 0) return;
+  close(sid: string, path = ''): void {
+    const t = ProjectView.is(sid) ? this.find(sid, path) : this.tabs.find((x) => x.sid === sid);
+    if (!t) return;
+    const i = this.tabs.indexOf(t);
     const cur = this.app.store.cur;
-    this.drop(sid);
+    const shown = !!cur && cur.sid === sid && (!ProjectView.is(sid) || this.app.store.workspace(cur.ws)?.path === t.path);
+    this.tabs.splice(i, 1);
+    this.cache.delete(sid);
+    const side = this.app.side.current();
+    if (side && side.sid === sid && (!ProjectView.is(sid) || this.app.store.workspace(side.ws)?.path === t.path)) this.app.side.close();
     this.save();
-    if (cur?.sid === sid) {
+    if (shown) {
       // The neighbour takes its place, else the project's page.
       const next = this.tabs[i] || this.tabs[i - 1];
       const ws = next && this.wsOf(next);
-      if (next && ws) this.app.select(ws, next.sid);
-      else this.app.projects.open(cur.ws);
+      if (next && ws !== null && ws !== undefined) this.app.select(ws, next.sid);
+      else this.app.projects.openHome();
     }
     this.render();
   }
 
-  private closeOthers(sid: string, rightOnly = false): void {
-    const i = this.tabs.findIndex((t) => t.sid === sid);
-    const keep = rightOnly ? this.tabs.slice(0, i + 1) : this.tabs.filter((t) => t.sid === sid);
+  private closeOthers(tab: Tab, rightOnly = false): void {
+    const i = this.tabs.indexOf(tab);
+    const keep = rightOnly ? this.tabs.slice(0, i + 1) : [tab];
     for (const t of this.tabs) if (!keep.includes(t)) this.cache.delete(t.sid);
     this.tabs = keep;
     this.save();
+    const side = this.app.side.current();
+    if (side && !keep.some((t) => Tabs.key(t.sid, t.path) === Tabs.key(side.sid, this.app.store.workspace(side.ws)?.path || ''))) this.app.side.close();
     const cur = this.app.store.cur;
-    if (cur && Tabs.real(cur.sid) && !this.tabs.some((t) => t.sid === cur.sid)) {
-      const ws = this.wsOf({ sid, path: '', used: 0 }) || this.wsOf(this.tabs.find((t) => t.sid === sid)!);
-      if (ws) this.app.select(ws, sid);
+    const curKey = cur ? Tabs.key(cur.sid, this.app.store.workspace(cur.ws)?.path || '') : '';
+    if (!keep.some((t) => Tabs.key(t.sid, t.path) === curKey)) {
+      const ws = this.wsOf(tab);
+      if (ws !== null) this.app.select(ws, tab.sid);
     }
     this.render();
   }
@@ -177,35 +207,50 @@ export class Tabs {
   /** Alt+1…9 and Alt+[ / Alt+]: by position, or the one beside. */
   go(n: number): void {
     const t = this.tabs[n < 0 ? this.tabs.length - 1 : n];
-    const ws = t && this.wsOf(t);
-    if (t && ws) this.app.select(ws, t.sid);
+    const ws = t ? this.wsOf(t) : null;
+    if (t && ws !== null) this.app.select(ws, t.sid);
   }
 
   step(dir: number): void {
     if (!this.tabs.length) return;
-    const i = this.tabs.findIndex((t) => t.sid === this.app.store.cur?.sid);
+    const cur = this.app.store.cur;
+    const t = cur ? this.find(cur.sid, this.app.store.workspace(cur.ws)?.path || '') : undefined;
+    const i = t ? this.tabs.indexOf(t) : -1;
     this.go((i + dir + this.tabs.length) % this.tabs.length);
   }
 
+  /** Alt+\ with one pane: the last used other tab opens beside. */
+  besideRecent(): void {
+    const cur = this.app.store.cur;
+    const curKey = cur ? Tabs.key(cur.sid, this.app.store.workspace(cur.ws)?.path || '') : '';
+    const t = this.tabs.filter((x) => Tabs.key(x.sid, x.path) !== curKey).sort((a, b) => b.used - a.used)[0];
+    const ws = t ? this.wsOf(t) : null;
+    if (t && ws !== null) this.app.side.show(ws, t.sid);
+    else this.app.toast('Open another tab first: Alt+\\ shows it beside this one');
+  }
+
   closeCurrent(): void {
-    const sid = this.app.store.cur?.sid;
-    if (sid) this.close(sid);
+    const cur = this.app.store.cur;
+    if (cur) this.close(cur.sid, this.app.store.workspace(cur.ws)?.path || '');
   }
 
   // ---- What a tab shows ------------------------------------------------------
 
   private session(t: Tab) {
+    if (Tabs.isPage(t)) return undefined;
     const ws = this.wsOf(t);
     if (!ws) return null;
     return Store.isChild(t.sid) ? this.app.store.children.get(t.sid) : this.app.store.sessionOf(ws, t.sid);
   }
 
   private busy(t: Tab): boolean {
+    if (Tabs.isPage(t)) return false;
     const ws = this.wsOf(t);
     return !!ws && this.app.store.busyTree(ws, t.sid).length > 0;
   }
 
   private needs(t: Tab): boolean {
+    if (Tabs.isPage(t)) return false;
     const ws = this.wsOf(t);
     return !!ws && this.app.prompts.waiting(ws, t.sid);
   }
@@ -216,8 +261,10 @@ export class Tabs {
     if (!store.workspaces.length || store.workspaces.some((w) => !store.sessions[w.id])) return;
     const before = this.tabs.length;
     this.tabs = this.tabs.filter((t) => {
+      if (ProjectView.isHome(t.sid)) return true;
       const ws = this.wsOf(t);
       if (!ws) return false;
+      if (ProjectView.is(t.sid)) return true;
       // Subagents are not listed: kept until known to be gone.
       return Store.isChild(t.sid) || (store.sessions[ws] || []).some((s) => s.id === t.sid);
     });
@@ -229,6 +276,9 @@ export class Tabs {
     const bar = app.ui.tabs;
     this.prune();
     const cur = app.store.cur;
+    const curKey = cur ? Tabs.key(cur.sid, app.store.workspace(cur.ws)?.path || '') : '';
+    const sv = app.side.current();
+    const sideKey = sv ? Tabs.key(sv.sid, app.store.workspace(sv.ws)?.path || '') : '';
     // A single tab on a phone is only noise.
     bar.hidden = !this.tabs.length || (Ui.narrow() && this.tabs.length < 2);
     if (bar.hidden) {
@@ -239,15 +289,16 @@ export class Tabs {
     this.tabs.forEach((t, i) => {
       const ws = this.wsOf(t);
       const s = this.session(t);
-      const active = cur?.sid === t.sid;
-      const tab = el('div', 'tab' + (active ? ' active' : ''));
+      const k = Tabs.key(t.sid, t.path);
+      const active = k === curKey;
+      const tab = el('div', 'tab' + (active ? ' active' : '') + (k === sideKey ? ' beside' : ''));
       tab.setAttribute('role', 'tab');
       tab.setAttribute('aria-selected', String(active));
       tab.tabIndex = active ? 0 : -1;
       tab.draggable = true;
       const child = Store.isChild(t.sid);
-      tab.insertAdjacentHTML('beforeend', child ? ICON.botSm : ICON.chat);
-      const title = s?.title || (child ? 'Subagent' : 'Chat');
+      tab.insertAdjacentHTML('beforeend', ProjectView.isHome(t.sid) ? ICON.home : ProjectView.is(t.sid) ? ICON.folder : child ? ICON.botSm : ICON.chat);
+      const title = ProjectView.isHome(t.sid) ? 'All projects' : ProjectView.is(t.sid) ? Fmt.base(t.path) : s?.title || (child ? 'Subagent' : 'Chat');
       tab.append(el('span', 'tab-label', title));
       tab.title = `${title}\n${Fmt.base(t.path)}${i < 9 ? ` · Alt+${i + 1}` : ''}`;
       // What it is doing, most urgent first.
@@ -267,16 +318,18 @@ export class Tabs {
       x.innerHTML = ICON.close;
       x.onclick = (e) => {
         e.stopPropagation();
-        this.close(t.sid);
+        this.close(t.sid, t.path);
       };
       tab.append(x);
       tab.onclick = () => {
-        if (ws && !active) app.select(ws, t.sid);
+        if (ws === null || active) return;
+        if (k === sideKey) app.side.focus();
+        else app.select(ws, t.sid);
       };
       tab.onauxclick = (e) => {
         if (e.button === 1) {
           e.preventDefault();
-          this.close(t.sid);
+          this.close(t.sid, t.path);
         }
       };
       tab.onmousedown = (e) => {
@@ -284,15 +337,15 @@ export class Tabs {
       };
       app.menu.bind(tab, () => this.menu(t, ws));
       tab.ondragstart = (e) => {
-        this.dragged = t.sid;
-        e.dataTransfer?.setData('text/plain', t.sid);
+        this.dragged = k;
+        e.dataTransfer?.setData('text/plain', k);
       };
       tab.ondragover = (e) => {
-        if (this.dragged && this.dragged !== t.sid) e.preventDefault();
+        if (this.dragged && this.dragged !== k) e.preventDefault();
       };
       tab.ondrop = (e) => {
         e.preventDefault();
-        this.move(this.dragged, t.sid);
+        this.move(this.dragged, k);
         this.dragged = null;
       };
       tab.ondragend = () => (this.dragged = null);
@@ -304,8 +357,8 @@ export class Tabs {
 
   private move(from: string | null, to: string): void {
     if (!from) return;
-    const a = this.tabs.findIndex((t) => t.sid === from);
-    const b = this.tabs.findIndex((t) => t.sid === to);
+    const a = this.tabs.findIndex((t) => Tabs.key(t.sid, t.path) === from);
+    const b = this.tabs.findIndex((t) => Tabs.key(t.sid, t.path) === to);
     if (a < 0 || b < 0) return;
     const [t] = this.tabs.splice(a, 1);
     this.tabs.splice(b, 0, t!);
@@ -316,11 +369,14 @@ export class Tabs {
   private menu(t: Tab, ws: string | null): MenuEntry[] {
     const app = this.app;
     const items: MenuEntry[] = [
-      { icon: 'close', label: 'Close', kbd: 'Alt+W', run: () => this.close(t.sid) },
-      { icon: 'close', label: 'Close others', run: () => this.closeOthers(t.sid) },
-      { icon: 'close', label: 'Close to the right', run: () => this.closeOthers(t.sid, true) },
+      { icon: 'close', label: 'Close', kbd: 'Alt+W', run: () => this.close(t.sid, t.path) },
+      { icon: 'close', label: 'Close others', run: () => this.closeOthers(t) },
+      { icon: 'close', label: 'Close to the right', run: () => this.closeOthers(t, true) },
     ];
-    if (ws) {
+    if (ws !== null && SidePane.fits()) {
+      items.push('-', { icon: 'split', label: 'Open beside', kbd: 'Alt+\\', run: () => app.side.show(ws, t.sid) });
+    }
+    if (ws && !Tabs.isPage(t)) {
       items.push('-');
       items.push({ icon: 'link', label: 'Copy link', run: () => app.router.copy(ws, t.sid) });
       items.push({ icon: 'open', label: 'Open in a browser tab', run: () => window.open(app.router.link(ws, t.sid), '_blank', 'noopener') });

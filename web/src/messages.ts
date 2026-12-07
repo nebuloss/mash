@@ -12,10 +12,11 @@ const INLINE_IMAGE = /^image\/(png|jpeg|gif|webp|avif|bmp)$/;
 
 /** MessageRenderer turns crush messages into the chat's elements. */
 export class MessageRenderer {
-  constructor(private readonly app: MashApp) {}
+  /** With a store of its own, it draws the pane beside the main view. */
+  constructor(private readonly app: MashApp, private readonly own?: Store) {}
 
   private get store(): Store {
-    return this.app.store;
+    return this.own ?? this.app.store;
   }
 
   /** A short description of what a tool call works on. */
@@ -239,7 +240,7 @@ export class MessageRenderer {
       if (stats.del) stat.append(el('span', 'minus', '−' + stats.del));
     }
     sum.append(iconNode('chevDown'), el('span', 't-name', call.name), arg, stat, el('span', 't-ctl'), state);
-    this.app.procs.fill(node, call.id);
+    if (!this.own) this.app.procs.fill(node, call.id);
 
     const body = el('div', 'tool-body');
     if (diff) {
@@ -287,7 +288,10 @@ export class MessageRenderer {
     box.setAttribute('role', 'button');
     box.title = 'Watch this subagent';
     const open = (): void => {
-      if (this.store.cur) this.app.select(this.store.cur.ws, sid);
+      if (this.store.cur) {
+      if (this.own) this.app.side.show(this.store.cur.ws, sid);
+      else this.app.select(this.store.cur.ws, sid);
+    }
     };
     box.onclick = open;
     box.onkeydown = (e) => {

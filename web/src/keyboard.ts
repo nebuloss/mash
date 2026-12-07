@@ -95,6 +95,10 @@ export class Keyboard {
     if (e.altKey && !e.ctrlKey && !e.metaKey) {
       switch (e.code) {
         case 'KeyW': app.tabs.closeCurrent(); break;
+        case 'Backslash':
+          if (app.side.isOpen()) app.side.focus();
+          else app.tabs.besideRecent();
+          break;
         case 'BracketLeft': app.tabs.step(-1); break;
         case 'BracketRight': app.tabs.step(1); break;
         case 'ArrowUp': app.sidebar.step(-1); break;

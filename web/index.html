@@ -56,8 +56,10 @@
   </aside>
   <div id="scrim" class="scrim" hidden></div>
 
+  <div class="workarea">
+    <div id="tabs" class="tabs" role="tablist" aria-label="Open views" hidden></div>
+    <div id="panes" class="panes">
   <main class="main">
-    <div id="tabs" class="tabs" role="tablist" aria-label="Open chats" hidden></div>
     <header class="appbar">
       <button id="menu" class="icon-btn menu-btn" type="button" aria-label="Sessions">
         <svg class="icon" viewBox="0 0 24 24"><path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg>
@@ -129,6 +131,10 @@
       </div>
     </form>
   </main>
+      <div id="splitter" class="splitter" title="Drag to resize" hidden></div>
+      <section id="side" class="side-pane" aria-label="Second view" hidden></section>
+    </div>
+  </div>
 </div>
 
 <div id="drop" class="drop" hidden><div>Drop files to attach</div></div>

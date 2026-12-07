@@ -23,6 +23,7 @@ import { ProjectView } from './project';
 import { SystemPanel } from './system';
 import { Pauser } from './pause';
 import { Tabs } from './tabs';
+import { SidePane } from './side';
 import { Router } from './router';
 import { Sheet } from './sheet';
 import { QueueView } from './queue';
@@ -79,6 +80,7 @@ export class MashApp {
   readonly system = new SystemPanel(this);
   readonly pauser = new Pauser(this);
   readonly tabs = new Tabs(this);
+  readonly side = new SidePane(this);
   readonly router = new Router(this);
   readonly keyboard = new Keyboard(this);
   readonly theme = new Theme(this.ui.theme);
@@ -203,6 +205,7 @@ export class MashApp {
       if (!store.cur) this.pickDefault();
     } else if (m.type === 'message') {
       const msg = d as Message;
+      this.side.onMessage(m.ws, m.op || '', msg);
       if (store.cur?.ws === m.ws && !store.isCur(m.ws, msg.session_id)) this.procs.noteOther(msg);
       // An answer being written: its session works.
       if (msg.role === 'assistant' && Store.streaming(msg) && store.setBusy(m.ws, msg.session_id, true)) this.busyChanged(m.ws, msg.session_id);
@@ -364,6 +367,7 @@ export class MashApp {
 
   select(ws: string, sid: string, closeDrawer = true): void {
     const store = this.store;
+    this.side.taking(ws, sid);
     this.tabs.leaving();
     if (NewSubagent.isDraft(sid) || ProjectView.is(sid) || ProjectView.isHome(sid)) {
       // A project's page, or a subagent not started yet: no session's

@@ -82,7 +82,7 @@ export class ProjectView {
       const head = el('a', 'home-head') as HTMLAnchorElement;
       head.href = app.router.path(w.id, ProjectView.SID);
       head.title = 'Open ' + w.path;
-      this.inPage(head, () => this.open(w.id));
+      this.inPage(head, () => this.go(w.id, ProjectView.SID));
       head.innerHTML = ICON.folder;
       const names = el('span', 'home-names');
       const meta = [`${chats.length} chat${chats.length === 1 ? '' : 's'}`];
@@ -102,14 +102,15 @@ export class ProjectView {
       if (chats.length > 4) {
         const more = el('a', 'home-more', `All ${chats.length} chats`) as HTMLAnchorElement;
         more.href = head.href;
-        this.inPage(more, () => this.open(w.id));
+        this.inPage(more, () => this.go(w.id, ProjectView.SID));
         list.append(more);
       }
       if (!chats.length) list.append(el('p', 'project-none', 'No chats yet.'));
       card.append(list);
       grid.append(card);
     }
-    box.append(grid, this.app.system.node(null));
+    box.append(grid);
+    if (this.withSystem) box.append(this.app.system.node(null));
     return box;
   }
 
@@ -126,7 +127,7 @@ export class ProjectView {
     const app = this.app;
     const row = el('a', 'project-chat' + (s.is_busy ? ' busy' : '')) as HTMLAnchorElement;
     row.href = app.router.path(ws, s.id);
-    this.inPage(row, () => app.select(ws, s.id));
+    this.inPage(row, () => this.go(ws, s.id));
     row.innerHTML = ICON.chat;
     const kids = [...app.store.children.values()].filter((k) => k.parent_session_id === s.id).length;
     const meta = [Fmt.ago(s.updated_at)];
@@ -140,8 +141,35 @@ export class ProjectView {
 
   /** The page: its chats, and what can be done in the project. */
   node(): HTMLElement | null {
-    if (this.home()) return this.homeNode();
-    const ws = this.current();
+    const cur = this.app.store.cur;
+    return cur ? this.nodeFor(cur.ws, cur.sid) : null;
+  }
+
+  /** Where links in the page open: the main view, or the pane beside it. */
+  private go: (ws: string, sid: string) => void = (ws, sid) => this.app.select(ws, sid);
+  /** The system panel is one element: only the main view has it. */
+  private withSystem = true;
+
+  /**
+   * The page of a view, the overview or a project's, for the main view
+   * or, with open and no system panel, for the pane beside it.
+   */
+  nodeFor(ws: string, sid: string, open?: (ws: string, sid: string) => void): HTMLElement | null {
+    const before = { go: this.go, sys: this.withSystem };
+    if (open) {
+      this.go = open;
+      this.withSystem = false;
+    }
+    try {
+      if (ProjectView.isHome(sid)) return this.homeNode();
+      return ProjectView.is(sid) ? this.projectNode(ws) : null;
+    } finally {
+      this.go = before.go;
+      this.withSystem = before.sys;
+    }
+  }
+
+  private projectNode(ws: string): HTMLElement | null {
     if (!ws) return null;
     const app = this.app;
     const store = app.store;
@@ -160,13 +188,14 @@ export class ProjectView {
     box.append(head);
     const chats = (store.sessions[ws] || []).filter((s) => !s.parent_session_id).sort((a, b) => b.updated_at - a.updated_at);
     if (!chats.length) {
-      box.append(el('p', 'project-none', 'No chats yet. Write below to start one.'), app.system.node(ws));
+      box.append(el('p', 'project-none', 'No chats yet. Write below to start one.'));
+      if (this.withSystem) box.append(app.system.node(ws));
       return box;
     }
     const list = el('div', 'project-chats');
     for (const s of chats) list.append(this.chatRow(ws, s));
     box.append(list);
-    box.append(app.system.node(ws));
+    if (this.withSystem) box.append(app.system.node(ws));
     return box;
   }
 }

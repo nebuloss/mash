@@ -6,6 +6,7 @@ import { ICON } from './icons';
 import type { MashApp } from './app';
 import type { MenuEntry } from './menu';
 import { ProjectView } from './project';
+import { SidePane } from './side';
 import { Store } from './store';
 import { Toaster } from './toast';
 import type { Session, Workspace } from './types';
@@ -102,6 +103,7 @@ export class Sidebar {
     if (entry) entry.tabIndex = 0;
     if (focusKey) nav.querySelector<HTMLElement>(`.tree-row[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
     this.app.tabs.render();
+    this.app.side.refresh();
   }
 
   /** A project's chats, with the subagents of those unfolded. */
@@ -543,6 +545,7 @@ export class Sidebar {
           app.select(ws, s.id);
         },
       },
+      ...(SidePane.fits() ? [{ icon: 'split' as const, label: 'Open beside', run: () => app.side.show(ws, s.id) }] : []),
       { icon: 'edit', label: 'Rename…', kbd: 'F2', run: () => app.rename(ws, s) },
       {
         icon: 'tune', label: 'Switch model…', kbd: 'Alt+M',
