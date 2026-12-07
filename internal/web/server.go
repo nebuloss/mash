@@ -48,6 +48,10 @@ var assetVersion, indexHTML = func() (string, []byte) {
 	return v, bytes.ReplaceAll(page, []byte("{{V}}"), []byte(v))
 }()
 
+// Version is the running build, reported by /healthz so a deploy can tell
+// the new binary is the one answering.
+var Version = "dev"
+
 // Server is mash's HTTP handler.
 type Server struct {
 	crush     *crush.Client
@@ -65,7 +69,7 @@ func New(c *crush.Client, h *hub.Hub, store Store, logins *Logins, maxUpload int
 	static, _ := fs.Sub(staticFS, "static")
 	files := http.FileServerFS(static)
 
-	srv.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
+	srv.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok " + Version + "\n")) })
 	srv.mux.HandleFunc("GET /login", srv.handleLogin)
 	srv.mux.HandleFunc("POST /api/logout", srv.handleLogout)
 	srv.mux.HandleFunc("GET /api/me", func(w http.ResponseWriter, r *http.Request) {

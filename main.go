@@ -151,6 +151,7 @@ func runServe(args []string) error {
 		}
 	}()
 
+	web.Version = version
 	srv := &http.Server{
 		Handler:           web.New(c, h, store, logins, *maxUpload),
 		ReadHeaderTimeout: 15 * time.Second,

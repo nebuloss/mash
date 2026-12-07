@@ -66,10 +66,23 @@ curl -H "Authorization: Bearer $TOKEN" -F text='build failed' -F file=@build.log
   http://<host>:8795/api/ws/<workspace>/sessions/<session>/send
 ```
 
+## Deploying
+
+```sh
+scripts/deploy.sh            # build HEAD on the build machine, install it
+scripts/deploy.sh v0.2.0     # a tag, or any pushed ref
+```
+
+The commit must be pushed: it is built from the repository on the build
+host (`make check build`), streamed straight to the target, installed with
+the old binary kept, and the service restarted. If `/healthz` does not
+answer with the new version within 20 seconds, the old binary is put back.
+`BUILD_HOST`, `TARGET` and friends are listed at the top of the script.
+
 ## Building
 
 ```sh
-go build -o mash .
+make check build   # dist/mash
 ```
 
 The page has no build step: plain HTML, CSS and JavaScript embedded in the
