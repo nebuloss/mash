@@ -168,6 +168,19 @@ func (c *Client) Sessions(ctx context.Context, ws string) ([]Session, error) {
 	return ss, c.do(ctx, http.MethodGet, "/workspaces/"+url.PathEscape(ws)+"/sessions", nil, &ss)
 }
 
+// Session returns one session as crush encodes it, every field kept, so
+// it can be saved back unchanged but for what the caller edits.
+func (c *Client) Session(ctx context.Context, ws, sid string) (map[string]any, error) {
+	var s map[string]any
+	return s, c.do(ctx, http.MethodGet, "/workspaces/"+url.PathEscape(ws)+"/sessions/"+url.PathEscape(sid), nil, &s)
+}
+
+// SaveSession writes a session back. Crush stores every field it is given.
+func (c *Client) SaveSession(ctx context.Context, ws, sid string, s map[string]any) (map[string]any, error) {
+	var out map[string]any
+	return out, c.do(ctx, http.MethodPut, "/workspaces/"+url.PathEscape(ws)+"/sessions/"+url.PathEscape(sid), s, &out)
+}
+
 // CreateSession starts a new, empty session in a workspace.
 func (c *Client) CreateSession(ctx context.Context, ws, title string) (Session, error) {
 	var s Session

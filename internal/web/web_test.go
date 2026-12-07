@@ -103,9 +103,19 @@ func TestLoginCodeIsSingleUseAndExpires(t *testing.T) {
 	}
 }
 
+func testServer(t *testing.T) *Server {
+	t.Helper()
+	dir := t.TempDir()
+	l, err := OpenLogins(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &Server{store: Store{Dir: dir}, logins: l}
+}
+
 func TestCookieAndToken(t *testing.T) {
 	t.Parallel()
-	srv := &Server{store: Store{Dir: t.TempDir()}}
+	srv := testServer(t)
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "/", nil)
 	if err := srv.setLoginCookie(w, r); err != nil {
@@ -127,7 +137,7 @@ func TestCookieAndToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	if srv.authed(ok) != "" {
-		t.Fatal("cookie survived logout-all")
+		t.Fatal("cookie survived a key rotation")
 	}
 
 	tok, _ := srv.store.Token()
@@ -144,7 +154,7 @@ func TestCookieAndToken(t *testing.T) {
 
 func TestCookieWritesNeedCSRFHeader(t *testing.T) {
 	t.Parallel()
-	srv := &Server{store: Store{Dir: t.TempDir()}}
+	srv := testServer(t)
 	w := httptest.NewRecorder()
 	_ = srv.setLoginCookie(w, httptest.NewRequest(http.MethodGet, "/", nil))
 	cookie := w.Result().Cookies()[0]
@@ -184,5 +194,68 @@ func TestAttachmentFor(t *testing.T) {
 	heic := saved{Name: "p.heic", Path: filepath.Join(dir, "p.heic"), Mime: "image/heic", Size: 9_000_000}
 	if a, kind := attachmentFor(&heic, []byte("jpegbytes")); a == nil || kind != "image" || a.MimeType != "image/jpeg" {
 		t.Errorf("vision copy not used: %v %q", a, kind)
+	}
+}
+
+func TestDeviceSignOut(t *testing.T) {
+	t.Parallel()
+	srv := testServer(t)
+	login := func(ua string) *http.Cookie {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodGet, "/login", nil)
+		r.Header.Set("User-Agent", ua)
+		if err := srv.setLoginCookie(w, r); err != nil {
+			t.Fatal(err)
+		}
+		return w.Result().Cookies()[0]
+	}
+	phone := login("Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/140 Mobile Safari/537.36")
+	laptop := login("Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0")
+	req := func(c *http.Cookie) *http.Request {
+		r := httptest.NewRequest(http.MethodGet, "/api/me", nil)
+		r.AddCookie(c)
+		return r
+	}
+
+	list := srv.logins.List()
+	if len(list) != 2 || list[0].Device != "Chrome on Android" || list[1].Device != "Firefox on Linux" {
+		t.Fatalf("devices: %+v", list)
+	}
+	if _, err := srv.logins.Remove(list[0].ID[:8]); err != nil {
+		t.Fatal(err)
+	}
+	if srv.authed(req(phone)) != "" {
+		t.Fatal("removed device still signed in")
+	}
+	if srv.authed(req(laptop)) != "cookie" {
+		t.Fatal("other device signed out too")
+	}
+
+	// The list survives a restart.
+	again, err := OpenLogins(srv.store.Dir)
+	if err != nil || len(again.List()) != 1 {
+		t.Fatalf("reloaded list: %v %v", again.List(), err)
+	}
+
+	if _, err := srv.logins.RemoveAll(); err != nil {
+		t.Fatal(err)
+	}
+	if srv.authed(req(laptop)) != "" {
+		t.Fatal("device survived logout-all")
+	}
+}
+
+func TestDeviceName(t *testing.T) {
+	t.Parallel()
+	cases := map[string]string{
+		"Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1": "Safari on iPhone",
+		"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0 Safari/537.36 Edg/140.0":                  "Edge on Windows",
+		"curl/8.14.1": "curl",
+		"":            "Browser",
+	}
+	for ua, want := range cases {
+		if got := deviceName(ua); got != want {
+			t.Errorf("deviceName(%q) = %q, want %q", ua, got, want)
+		}
 	}
 }

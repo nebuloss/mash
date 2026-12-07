@@ -16,7 +16,12 @@
     plus: svg('<path d="M12 5v14M5 12h14"/>'),
     ok: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
     err: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
+    bot: svg('<rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01M9 16h6"/>', 'class="s-icon"'),
   };
+  // Tools that start a subagent; its session id is "<message id>$$<call id>".
+  const SUBAGENT_TOOLS = new Set(["agent", "agent_dispatch"]);
+  const childId = (m, call) => m.id + "$$" + call.id;
+  const isChild = (sid) => sid.includes("$$");
 
   // ---- State ----------------------------------------------------------
   const st = {
@@ -33,6 +38,8 @@
     sending: false,
     connected: false,
     running: false,
+    activity: new Map(), // subagent session id -> {tool, arg, text}: what it is doing now.
+    fetchedActivity: new Set(),
   };
   const keyOf = (ws, sid) => ws + "/" + sid;
   const isCur = (ws, sid) => st.cur && st.cur.ws === ws && st.cur.sid === sid;
@@ -179,9 +186,15 @@
       else list.push(d);
       renderSidebar();
       if (isCur(m.ws, d.id)) { renderHeader(); renderComposer(); renderTyping(); }
+      if (st.cur && m.ws === st.cur.ws && d.parent_session_id === st.cur.sid) updateSubCard(d.id);
       if (!st.cur) pickDefault();
     } else if (m.type === "message") {
       if (!isCur(m.ws, d.session_id)) {
+        if (isChild(d.session_id)) {
+          noteActivity(d.session_id, d);
+          if (st.cur && m.ws === st.cur.ws) updateSubCard(d.session_id);
+          return;
+        }
         if (m.op === "created" && d.role === "assistant") { st.unread.add(keyOf(m.ws, d.session_id)); renderSidebar(); }
         return;
       }
@@ -253,7 +266,7 @@
     if (!st.cur) return;
     const { ws, sid } = st.cur;
     try {
-      const list = await api(`/api/ws/${ws}/sessions/${sid}/messages`);
+      const list = await api(`/api/ws/${ws}/sessions/${encodeURIComponent(sid)}/messages`);
       if (!isCur(ws, sid)) return;
       st.msgs.clear();
       st.results.clear();
@@ -338,10 +351,20 @@
   function renderHeader() {
     const s = curSession();
     const w = st.cur && st.workspaces.find((x) => x.id === st.cur.ws);
-    $("title").textContent = s ? s.title || "New Session" : "mash";
-    $("subtitle").textContent = w
-      ? w.path + (s && s.prompt_tokens ? `  ·  ${tokens(s.prompt_tokens + s.completion_tokens)} tokens` : "")
-      : "";
+    const title = $("title");
+    title.textContent = s ? s.title || "New Session" : "mash";
+    title.classList.toggle("editable", !!(s && !s.parent_session_id));
+    const sub = $("subtitle");
+    sub.replaceChildren();
+    if (s && s.parent_session_id) {
+      const parent = (st.sessions[st.cur.ws] || []).find((x) => x.id === s.parent_session_id);
+      const back = el("button", "link-btn", "← " + ((parent && parent.title) || "main agent"));
+      back.type = "button";
+      back.onclick = () => select(st.cur.ws, s.parent_session_id);
+      sub.append(document.createTextNode("subagent of "), back);
+    } else if (w) {
+      sub.textContent = w.path + (s && s.prompt_tokens ? `  ·  ${tokens(s.prompt_tokens + s.completion_tokens)} tokens` : "");
+    }
     document.title = s ? `${s.title || "Session"} · crush` : "mash";
     const status = $("status");
     status.replaceChildren();
@@ -357,7 +380,7 @@
     if (!st.cur) return;
     const child = s && s.parent_session_id;
     $("readonly").hidden = !child;
-    $("readonly").textContent = child ? "This is a subagent. You are watching it; talk to it through the main agent." : "";
+    $("readonly").textContent = child ? "You are watching a subagent. To steer it, ask the main agent (it can message it)." : "";
     c.querySelector(".composer-row").hidden = !!child;
     $("chips").hidden = !!child;
     $("stop").hidden = !(s && s.is_busy) || !!child;
@@ -469,7 +492,7 @@
   const isStreaming = (m) => !(m.parts || []).some((p) => p.type === "finish");
 
   function partURL(m, i) {
-    return `/api/ws/${st.cur.ws}/sessions/${st.cur.sid}/messages/${m.id}/parts/${i}`;
+    return `/api/ws/${st.cur.ws}/sessions/${encodeURIComponent(st.cur.sid)}/messages/${m.id}/parts/${i}`;
   }
 
   function renderMessage(m) {
@@ -509,7 +532,7 @@
           break;
         case "tool_call":
           if (!group) { group = el("div", "tool-group"); wrap.append(group); }
-          group.append(toolNode(p.data));
+          group.append(SUBAGENT_TOOLS.has(p.data.name) ? subNode(m, p.data) : toolNode(p.data));
           break;
         case "sub_agent_report":
           wrap.append(reportNode(p.data));
@@ -627,6 +650,84 @@
     }
     if (body.childElementCount) node.append(body);
     return node;
+  }
+
+  // A subagent started by this message: its name, live state, what it is
+  // doing right now, and a button to watch its whole session.
+  function subNode(m, call) {
+    const sid = childId(m, call);
+    const input = parseJSON(call.input) || {};
+    const box = el("div", "sub");
+    box.dataset.child = sid;
+    const head = el("div", "sub-head");
+    head.innerHTML = ICON.bot;
+    const name = el("span", "s-name", input.label || (call.name === "agent" ? "subagent" : "dispatch"));
+    const model = el("span", "s-model", [input.model, input.access === "write" ? "can edit" : ""].filter(Boolean).join(" · "));
+    const state = el("span", "s-state");
+    const watch = el("button", "watch", "Watch");
+    watch.type = "button";
+    watch.onclick = () => select(st.cur.ws, sid);
+    head.append(name, model, state, watch);
+    box.append(head);
+    if (input.prompt) box.append(el("div", "sub-task", input.prompt));
+    box.append(el("div", "sub-act"));
+    fillSubCard(box);
+    return box;
+  }
+
+  function childSession(sid) {
+    return st.cur && (st.sessions[st.cur.ws] || []).find((s) => s.id === sid);
+  }
+
+  function fillSubCard(box) {
+    const sid = box.dataset.child;
+    const s = childSession(sid);
+    const state = box.querySelector(".s-state");
+    state.replaceChildren();
+    if (!s) state.append(el("div", "spinner"), document.createTextNode("starting"));
+    else if (s.is_busy) state.append(el("div", "spinner"), document.createTextNode("working"));
+    else { state.innerHTML = ICON.ok; state.append(document.createTextNode("done")); }
+
+    const act = box.querySelector(".sub-act");
+    const a = st.activity.get(sid);
+    act.replaceChildren();
+    if (a && s && s.is_busy) {
+      if (a.tool) act.append(el("b", null, a.tool), el("span", null, a.arg || ""));
+      else if (a.text) act.append(el("span", null, a.text));
+    }
+    act.hidden = !act.childElementCount;
+    if (s && s.is_busy && !a) fetchActivity(sid);
+  }
+
+  function updateSubCard(sid) {
+    const box = document.querySelector(`.sub[data-child="${CSS.escape(sid)}"]`);
+    if (box) fillSubCard(box);
+  }
+
+  // What a subagent message shows it doing: its last tool call, else its
+  // latest line of text.
+  function noteActivity(sid, msg) {
+    if (msg.role !== "assistant") return;
+    const parts = msg.parts || [];
+    const call = [...parts].reverse().find((p) => p.type === "tool_call");
+    if (call) {
+      st.activity.set(sid, { tool: call.data.name, arg: toolArg(call.data.name, call.data.input) });
+      return;
+    }
+    const text = parts.filter((p) => p.type === "text").map((p) => p.data.text).join("").trim();
+    if (text) st.activity.set(sid, { text: text.split("\n").filter(Boolean).pop().slice(0, 200) });
+  }
+
+  // A subagent already running when the chat opened: read its session once.
+  async function fetchActivity(sid) {
+    if (st.fetchedActivity.has(sid) || !st.cur) return;
+    st.fetchedActivity.add(sid);
+    const ws = st.cur.ws;
+    try {
+      const list = await api(`/api/ws/${ws}/sessions/${encodeURIComponent(sid)}/messages`);
+      for (const msg of list) noteActivity(sid, msg);
+      if (st.cur && st.cur.ws === ws) updateSubCard(sid);
+    } catch {}
   }
 
   function reportNode(r) {
@@ -760,7 +861,7 @@
     try {
       await new Promise((resolve, reject) => {
         const x = new XMLHttpRequest();
-        x.open("POST", `/api/ws/${ws}/sessions/${sid}/send`);
+        x.open("POST", `/api/ws/${ws}/sessions/${encodeURIComponent(sid)}/send`);
         x.setRequestHeader("X-Mash", "1");
         x.upload.onprogress = (e) => { if (e.lengthComputable) bar.firstElementChild.style.width = (100 * e.loaded / e.total).toFixed(1) + "%"; };
         x.onload = () => {
@@ -791,13 +892,50 @@
   async function stop() {
     if (!st.cur) return;
     try {
-      await api(`/api/ws/${st.cur.ws}/sessions/${st.cur.sid}/cancel`, { method: "POST" });
+      await api(`/api/ws/${st.cur.ws}/sessions/${encodeURIComponent(st.cur.sid)}/cancel`, { method: "POST" });
     } catch (e) {
       toast("Could not stop: " + e.message, true);
     }
   }
 
   // ---- Drawer, login, wiring ------------------------------------------
+  function startRename() {
+    const s = curSession();
+    if (!s || s.parent_session_id) return;
+    const title = $("title");
+    const input = $("title-edit");
+    input.value = s.title || "";
+    title.hidden = true;
+    input.hidden = false;
+    input.focus();
+    input.select();
+  }
+
+  async function finishRename(save) {
+    const input = $("title-edit");
+    if (input.hidden) return;
+    input.hidden = true;
+    $("title").hidden = false;
+    const s = curSession();
+    const title = input.value.trim();
+    if (!save || !s || !title || title === s.title) return;
+    const { ws, sid } = st.cur;
+    try {
+      const saved = await api(`/api/ws/${ws}/sessions/${encodeURIComponent(sid)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title }),
+      });
+      const list = st.sessions[ws] || [];
+      const i = list.findIndex((x) => x.id === sid);
+      if (i >= 0) list[i] = { ...list[i], ...saved };
+      renderSidebar();
+      renderHeader();
+    } catch (e) {
+      toast("Could not rename: " + e.message, true);
+    }
+  }
+
   function setDrawer(open) {
     $("app").classList.toggle("drawer", open);
     $("scrim").hidden = !open;
@@ -812,6 +950,12 @@
     $("composer").addEventListener("submit", send);
     $("stop").onclick = stop;
     $("menu").onclick = () => setDrawer(true);
+    $("title").onclick = startRename;
+    $("title-edit").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); finishRename(true); }
+      else if (e.key === "Escape") { e.preventDefault(); finishRename(false); }
+    });
+    $("title-edit").addEventListener("blur", () => finishRename(true));
     $("scrim").onclick = () => setDrawer(false);
     $("logout").onclick = async () => {
       if (!confirm("Sign this device out?")) return;

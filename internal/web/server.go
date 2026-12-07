@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"log/slog"
 	"mime"
@@ -27,13 +28,14 @@ type Server struct {
 	crush     *crush.Client
 	hub       *hub.Hub
 	store     Store
+	logins    *Logins
 	maxUpload int64
 	mux       *http.ServeMux
 }
 
 // New returns the HTTP handler.
-func New(c *crush.Client, h *hub.Hub, store Store, maxUpload int64) *Server {
-	srv := &Server{crush: c, hub: h, store: store, maxUpload: maxUpload, mux: http.NewServeMux()}
+func New(c *crush.Client, h *hub.Hub, store Store, logins *Logins, maxUpload int64) *Server {
+	srv := &Server{crush: c, hub: h, store: store, logins: logins, maxUpload: maxUpload, mux: http.NewServeMux()}
 	static, _ := fs.Sub(staticFS, "static")
 	files := http.FileServerFS(static)
 
@@ -60,6 +62,11 @@ func New(c *crush.Client, h *hub.Hub, store Store, maxUpload int64) *Server {
 	srv.mux.HandleFunc("GET /api/ws/{ws}/sessions/{sid}/messages/{mid}/parts/{i}", srv.requireAuth(srv.handlePart))
 	srv.mux.HandleFunc("POST /api/ws/{ws}/sessions/{sid}/send", srv.requireAuth(srv.handleSend))
 	srv.mux.HandleFunc("POST /api/ws/{ws}/sessions/{sid}/cancel", srv.requireAuth(srv.handleCancel))
+	srv.mux.HandleFunc("PATCH /api/ws/{ws}/sessions/{sid}", srv.requireAuth(srv.handleRename))
+
+	srv.mux.HandleFunc("GET /api/logins", srv.requireAuth(srv.handleLogins))
+	srv.mux.HandleFunc("DELETE /api/logins/{id}", srv.requireAuth(srv.handleRemoveLogin))
+	srv.mux.HandleFunc("DELETE /api/logins", srv.requireAuth(srv.handleRemoveAllLogins))
 	return srv
 }
 
@@ -261,6 +268,72 @@ func (srv *Server) handleCancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleRename changes a session's title. Crush saves every field it is
+// sent, so the session is read fresh and only the title changed, leaving
+// no window for overwriting what the agent updated meanwhile beyond the
+// two calls.
+func (srv *Server) handleRename(w http.ResponseWriter, r *http.Request) {
+	ws, ok := srv.workspace(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Title string `json:"title"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil {
+		httpError(w, http.StatusBadRequest, "expected {\"title\": ...}")
+		return
+	}
+	title := strings.Join(strings.Fields(body.Title), " ")
+	if title == "" || len(title) > 200 {
+		httpError(w, http.StatusBadRequest, "a title needs 1 to 200 characters")
+		return
+	}
+	s, err := srv.crush.Session(r.Context(), ws.ID, r.PathValue("sid"))
+	if err != nil {
+		crushError(w, err)
+		return
+	}
+	s["title"] = title
+	saved, err := srv.crush.SaveSession(r.Context(), ws.ID, r.PathValue("sid"), s)
+	if err != nil {
+		crushError(w, err)
+		return
+	}
+	writeJSON(w, saved)
+}
+
+func (srv *Server) handleLogins(w http.ResponseWriter, r *http.Request) {
+	list := srv.logins.List()
+	cur := srv.loginID(r)
+	for i := range list {
+		list[i].Current = list[i].ID == cur
+	}
+	writeJSON(w, list)
+}
+
+func (srv *Server) handleRemoveLogin(w http.ResponseWriter, r *http.Request) {
+	if _, err := srv.logins.Remove(r.PathValue("id")); err != nil {
+		httpError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleRemoveAllLogins signs every device out, and rotates the cookie key
+// so even a copied cookie is dead.
+func (srv *Server) handleRemoveAllLogins(w http.ResponseWriter, r *http.Request) {
+	n, err := srv.logins.RemoveAll()
+	if err == nil {
+		err = srv.store.RotateCookieKey()
+	}
+	if err != nil {
+		httpError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, map[string]int{"removed": n})
 }
 
 func writeJSON(w http.ResponseWriter, v any) { writeJSONStatus(w, http.StatusOK, v) }

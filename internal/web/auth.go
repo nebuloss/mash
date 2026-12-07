@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -117,21 +116,26 @@ func (s Store) PruneCodes() {
 	}
 }
 
-func sign(key []byte, exp int64) string {
+func sign(key []byte, id string) string {
 	m := hmac.New(sha256.New, key)
-	fmt.Fprintf(m, "mash session %d", exp)
+	fmt.Fprintf(m, "mash login %s", id)
 	return hex.EncodeToString(m.Sum(nil))
 }
 
+// setLoginCookie signs a new device in: it gets a record in the device
+// list and a cookie naming it.
 func (srv *Server) setLoginCookie(w http.ResponseWriter, r *http.Request) error {
 	key, err := srv.store.CookieKey()
 	if err != nil {
 		return err
 	}
-	exp := time.Now().Add(cookieMaxAge).Unix()
+	id, err := srv.logins.Add(r)
+	if err != nil {
+		return err
+	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     cookieName,
-		Value:    strconv.FormatInt(exp, 10) + "." + sign(key, exp),
+		Value:    id + "." + sign(key, id),
 		Path:     "/",
 		MaxAge:   int(cookieMaxAge / time.Second),
 		HttpOnly: true,
@@ -154,23 +158,28 @@ func (srv *Server) authed(r *http.Request) string {
 		}
 		return ""
 	}
+	id := srv.loginID(r)
+	if id == "" || !srv.logins.Touch(id, r) {
+		return ""
+	}
+	return "cookie"
+}
+
+// loginID returns the device id in a correctly signed cookie, or "".
+func (srv *Server) loginID(r *http.Request) string {
 	c, err := r.Cookie(cookieName)
 	if err != nil {
 		return ""
 	}
-	expStr, mac, ok := strings.Cut(c.Value, ".")
-	if !ok {
-		return ""
-	}
-	exp, err := strconv.ParseInt(expStr, 10, 64)
-	if err != nil || time.Now().Unix() > exp {
+	id, mac, ok := strings.Cut(c.Value, ".")
+	if !ok || id == "" {
 		return ""
 	}
 	key, err := srv.store.CookieKey()
-	if err != nil || !hmac.Equal([]byte(mac), []byte(sign(key, exp))) {
+	if err != nil || !hmac.Equal([]byte(mac), []byte(sign(key, id))) {
 		return ""
 	}
-	return "cookie"
+	return id
 }
 
 // requireAuth guards the API. A cookie-authenticated request that changes
@@ -205,6 +214,9 @@ func (srv *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (srv *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if id := srv.loginID(r); id != "" {
+		_, _ = srv.logins.Remove(id)
+	}
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	w.WriteHeader(http.StatusNoContent)
 }

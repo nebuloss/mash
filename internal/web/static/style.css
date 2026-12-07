@@ -93,9 +93,15 @@ svg { display: block; }
 }
 .show-more { border: 0; background: none; color: var(--faint); font-size: 12.5px; padding: 6px 10px; cursor: pointer; }
 .show-more:hover { color: var(--text); }
-.sidebar-foot { padding: 10px 16px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
-.link-btn { border: 0; background: none; color: var(--faint); cursor: pointer; padding: 4px 0; font-size: 13px; }
-.link-btn:hover { color: var(--text); }
+.sidebar-foot { padding: 8px 10px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+.foot-btn {
+  display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: none; cursor: pointer;
+  color: var(--muted); font-size: 13.5px; padding: 8px 10px; border-radius: 10px;
+}
+.foot-btn:hover { background: var(--panel); color: var(--err); }
+.foot-btn svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.9; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.link-btn { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0; font: inherit; }
+.link-btn:hover { text-decoration: underline; }
 
 /* Top bar */
 .topbar {
@@ -107,7 +113,18 @@ svg { display: block; }
   min-height: 58px;
 }
 .title-block { flex: 1; min-width: 0; }
-.title { font-weight: 650; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.title-row { display: flex; align-items: center; min-width: 0; }
+.title {
+  font-weight: 650; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  border: 0; background: none; padding: 0; text-align: left; cursor: text; max-width: 100%; color: var(--text);
+}
+.title.editable:hover::after { content: "  ✎"; color: var(--faint); font-weight: 400; }
+.title:not(.editable) { cursor: default; }
+.title-edit {
+  flex: 1; min-width: 0; font: 650 16px var(--sans); color: var(--text); background: var(--panel);
+  border: 1px solid rgba(180,140,255,.55); border-radius: 8px; padding: 2px 8px; outline: 0;
+}
+.subtitle .link-btn { font-size: 12.5px; }
 .subtitle { color: var(--faint); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .status { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; flex: none; }
 .status .spinner { width: 14px; height: 14px; }
@@ -213,6 +230,30 @@ details[open].think > summary::before, details[open].tool > summary .chev { tran
 .typing span:nth-child(2) { animation-delay: .2s; } .typing span:nth-child(3) { animation-delay: .4s; }
 
 .spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid rgba(180,140,255,.25); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+
+/* Subagent cards in the parent's transcript */
+.sub {
+  border: 1px solid rgba(180,140,255,.3); border-radius: 12px; overflow: hidden;
+  background: linear-gradient(180deg, rgba(180,140,255,.07), rgba(180,140,255,.02));
+}
+.sub-head { display: flex; align-items: center; gap: 10px; padding: 9px 12px; font-size: 13.5px; }
+.sub-head .s-icon { width: 18px; height: 18px; flex: none; stroke: var(--accent); fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.sub-head .s-name { font-weight: 650; color: var(--text); flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sub-head .s-model { color: var(--faint); font-size: 12px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sub-head .s-state { flex: none; display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12.5px; }
+.sub-head .s-state svg { width: 15px; height: 15px; stroke: var(--ok); fill: none; stroke-width: 2.2; }
+.sub-act {
+  display: flex; align-items: center; gap: 8px; padding: 0 12px 9px 40px; color: var(--muted);
+  font: 12.5px/1.4 var(--mono); min-width: 0;
+}
+.sub-act span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sub-act b { color: var(--accent); font-weight: 600; flex: none; }
+.watch {
+  border: 1px solid rgba(180,140,255,.45); background: rgba(180,140,255,.12); color: var(--text);
+  border-radius: 8px; padding: 3px 10px; font-size: 12.5px; cursor: pointer; flex: none;
+}
+.watch:hover { background: rgba(180,140,255,.25); }
+.sub-task { padding: 0 12px 10px 40px; color: var(--muted); font-size: 13px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* Composer */
 .composer {

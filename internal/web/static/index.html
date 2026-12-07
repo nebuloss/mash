@@ -26,7 +26,10 @@
     </div>
     <nav id="projects" class="projects"></nav>
     <div class="sidebar-foot">
-      <button id="logout" class="link-btn" type="button">Sign out of this device</button>
+      <button id="logout" class="foot-btn" type="button" title="Sign this device out">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l-5-5 5-5"/><path d="M5 12h11"/></svg>
+        <span>Sign out</span>
+      </button>
     </div>
   </aside>
   <div id="scrim" class="scrim" hidden></div>
@@ -37,7 +40,10 @@
         <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
       </button>
       <div class="title-block">
-        <div id="title" class="title">mash</div>
+        <div class="title-row">
+          <button id="title" class="title" type="button" title="Rename this chat">mash</button>
+          <input id="title-edit" class="title-edit" type="text" maxlength="200" hidden aria-label="Chat title">
+        </div>
         <div id="subtitle" class="subtitle"></div>
       </div>
       <div id="status" class="status"></div>

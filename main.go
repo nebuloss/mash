@@ -5,6 +5,8 @@
 //	mash            print the URL, a one-time login link and its QR code
 //	mash serve      run the server
 //	mash token      print the API token for curl and scripts
+//	mash session list            list signed-in devices
+//	mash session remove <id>     sign one device out
 //	mash logout-all sign every device out
 //
 // Inside crush, type `!mash` to get the link and QR code in the chat.
@@ -12,6 +14,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -47,6 +50,8 @@ func main() {
 		err = runServe(args)
 	case "token":
 		err = runToken(args)
+	case "session", "sessions":
+		err = runSession(args)
 	case "logout-all":
 		err = runLogoutAll(args)
 	case "version":
@@ -67,6 +72,8 @@ const usage = `mash serves this machine's crush sessions as a web app.
   mash             print the URL, a one-time login link and its QR code
   mash serve       run the server (flags: -listen, -url, -socket, -data, -max-upload)
   mash token       print the API token for curl and scripts
+  mash session list          list signed-in devices
+  mash session remove <id>   sign one device out (an id prefix is enough)
   mash logout-all  sign every device out
   mash version
 
@@ -107,6 +114,10 @@ func runServe(args []string) error {
 	if _, err := store.Token(); err != nil {
 		return err
 	}
+	logins, err := web.OpenLogins(*dataDir)
+	if err != nil {
+		return fmt.Errorf("reading signed-in devices: %w", err)
+	}
 	ln, err := net.Listen("tcp", *listen)
 	if err != nil {
 		return err
@@ -141,7 +152,7 @@ func runServe(args []string) error {
 	}()
 
 	srv := &http.Server{
-		Handler:           web.New(c, h, store, *maxUpload),
+		Handler:           web.New(c, h, store, logins, *maxUpload),
 		ReadHeaderTimeout: 15 * time.Second,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
@@ -241,11 +252,107 @@ func runLogoutAll(args []string) error {
 	fs := flag.NewFlagSet("logout-all", flag.ExitOnError)
 	dataDir := fs.String("data", defaultDataDir(), "data directory")
 	_ = fs.Parse(args)
-	if err := (web.Store{Dir: *dataDir}).RotateCookieKey(); err != nil {
+	store := web.Store{Dir: *dataDir}
+	var out struct{ Removed int }
+	if err := callAPI(store, http.MethodDelete, "/api/logins", &out); err != nil {
+		// The server is not running: change its files directly.
+		if err := store.RotateCookieKey(); err != nil {
+			return err
+		}
+		if err := os.Remove(filepath.Join(*dataDir, "logins.json")); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		fmt.Println("Every device is signed out. Run mash for a new login link.")
+		return nil
+	}
+	fmt.Printf("Signed %d device(s) out. Run mash for a new login link.\n", out.Removed)
+	return nil
+}
+
+func runSession(args []string) error {
+	sub := "list"
+	if len(args) > 0 {
+		sub, args = args[0], args[1:]
+	}
+	fs := flag.NewFlagSet("session", flag.ExitOnError)
+	dataDir := fs.String("data", defaultDataDir(), "data directory")
+	_ = fs.Parse(args)
+	store := web.Store{Dir: *dataDir}
+	switch sub {
+	case "list", "ls":
+		var list []web.Login
+		if err := callAPI(store, http.MethodGet, "/api/logins", &list); err != nil {
+			return err
+		}
+		if len(list) == 0 {
+			fmt.Println("No device is signed in. Run mash for a login link.")
+			return nil
+		}
+		fmt.Printf("%-10s  %-22s  %-15s  %-16s  %s\n", "ID", "DEVICE", "IP", "SIGNED IN", "LAST SEEN")
+		for _, l := range list {
+			fmt.Printf("%-10s  %-22s  %-15s  %-16s  %s\n", l.ID[:8], l.Device, l.IP, l.Created.Local().Format("2006-01-02 15:04"), since(l.LastSeen))
+		}
+		fmt.Println("\nSign one out with: mash session remove <id>")
+		return nil
+	case "remove", "rm", "delete":
+		if fs.NArg() != 1 {
+			return errors.New("usage: mash session remove <id>")
+		}
+		if err := callAPI(store, http.MethodDelete, "/api/logins/"+fs.Arg(0), nil); err != nil {
+			return err
+		}
+		fmt.Println("Signed out.")
+		return nil
+	}
+	return fmt.Errorf("unknown session command %q (list, remove)", sub)
+}
+
+// callAPI calls the running server with the API token.
+func callAPI(store web.Store, method, path string, out any) error {
+	base, err := serverURL(store)
+	if err != nil {
 		return err
 	}
-	fmt.Println("Every device is signed out. Run mash for a new login link.")
-	return nil
+	tok, err := store.Token()
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequest(method, base+path, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	cl := http.Client{Timeout: 10 * time.Second}
+	resp, err := cl.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		var e struct{ Error string }
+		_ = json.NewDecoder(resp.Body).Decode(&e)
+		if e.Error == "" {
+			e.Error = resp.Status
+		}
+		return errors.New(e.Error)
+	}
+	if out == nil {
+		return nil
+	}
+	return json.NewDecoder(resp.Body).Decode(out)
+}
+
+func since(t time.Time) string {
+	d := time.Since(t)
+	switch {
+	case d < time.Minute:
+		return "just now"
+	case d < time.Hour:
+		return fmt.Sprintf("%d min ago", int(d.Minutes()))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("%d h ago", int(d.Hours()))
+	}
+	return fmt.Sprintf("%d days ago", int(d.Hours()/24))
 }
 
 func envOr(k, def string) string {
