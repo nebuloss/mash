@@ -101,13 +101,14 @@ export class Sidebar {
     const entry = nav.querySelector<HTMLElement>('.tree-row.active') || nav.querySelector<HTMLElement>('.tree-row');
     if (entry) entry.tabIndex = 0;
     if (focusKey) nav.querySelector<HTMLElement>(`.tree-row[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+    this.app.tabs.render();
   }
 
   /** A project's chats, with the subagents of those unfolded. */
   private group(w: Workspace): HTMLElement {
     const store = this.store;
     const group = el('div', 'tree-group');
-    const tops = (store.sessions[w.id] || []).filter((s) => !s.parent_session_id).sort((a, b) => b.updated_at - a.updated_at);
+    const tops = this.ordered(w);
     const viewed = Object.values(store.views[w.id] || {});
     const limit = store.expanded.has(w.id) ? Infinity : 8;
     let shown = 0;
@@ -187,6 +188,10 @@ export class Sidebar {
       b.append(t);
     } else b.append(el('span', 'twisty-space'));
     b.insertAdjacentHTML('beforeend', picked ? ICON.checkBox : ICON.chat);
+    // The icon is the grip: dragging it moves the chat in its project.
+    const grip = b.lastElementChild as HTMLElement;
+    grip.classList.add('grip');
+    grip.addEventListener('mousedown', (e) => this.reorderStart(e, ws, s));
     const label = el('span', 'label', s.title || 'New chat');
     label.ondblclick = (e) => {
       e.stopPropagation();
@@ -216,6 +221,7 @@ export class Sidebar {
     b.append(el('span', 'meta', Fmt.ago(s.updated_at)));
     b.onclick = (e) => this.click(e, ws, s);
     b.addEventListener('mousedown', (e) => this.dragStart(e, ws, s));
+    this.middleOpens(b, ws, s.id);
     return b;
   }
 
@@ -241,6 +247,7 @@ export class Sidebar {
     if (k.is_busy) b.append(el('span', 'spinner'));
     b.onclick = (e) => this.click(e, ws, k);
     b.addEventListener('mousedown', (e) => this.dragStart(e, ws, k));
+    this.middleOpens(b, ws, k.id);
     return b;
   }
 
@@ -289,9 +296,123 @@ export class Sidebar {
     this.app.select(ws, s.id);
   }
 
+  /** A middle click opens the chat in a new tab, behind the one shown. */
+  private middleOpens(b: HTMLElement, ws: string, sid: string): void {
+    b.addEventListener('mousedown', (e) => {
+      if (e.button === 1) e.preventDefault(); // No autoscroll.
+    });
+    b.addEventListener('auxclick', (e) => {
+      if (e.button !== 1) return;
+      e.preventDefault();
+      this.app.tabs.openBehind(ws, sid);
+    });
+  }
+
+  // ---- Order of the chats in a project --------------------------------------
+
+  /**
+   * A project's chats: in the order the user set, if any, with chats not in
+   * it (new ones) first, newest first; else newest first.
+   */
+  private ordered(w: Workspace): Session[] {
+    const tops = (this.store.sessions[w.id] || []).filter((s) => !s.parent_session_id).sort((a, b) => b.updated_at - a.updated_at);
+    const order = Sidebar.orders()[w.path];
+    if (!order?.length) return tops;
+    const at = new Map(order.map((sid, i) => [sid, i]));
+    const fresh = tops.filter((s) => !at.has(s.id));
+    const placed = tops.filter((s) => at.has(s.id)).sort((a, b) => at.get(a.id)! - at.get(b.id)!);
+    return [...fresh, ...placed];
+  }
+
+  private static orders(): Record<string, string[]> {
+    try {
+      return (JSON.parse(localStorage.getItem('order') || '{}') as Record<string, string[]>) || {};
+    } catch {
+      return {};
+    }
+  }
+
+  private static setOrder(path: string, sids: string[] | null): void {
+    const all = Sidebar.orders();
+    if (sids) all[path] = sids;
+    else delete all[path];
+    localStorage.setItem('order', JSON.stringify(all));
+  }
+
+  /** Moves a chat before another (or to the end, with null) in its project. */
+  move(ws: string, sid: string, before: string | null): void {
+    const w = this.store.workspace(ws);
+    if (!w || sid === before) return;
+    const ids = this.ordered(w).map((s) => s.id).filter((x) => x !== sid);
+    const at = before ? ids.indexOf(before) : -1;
+    ids.splice(at < 0 ? ids.length : at, 0, sid);
+    Sidebar.setOrder(w.path, ids);
+    this.render();
+  }
+
+  /** Moves a chat one place up or down. */
+  private nudge(ws: string, sid: string, dir: number): void {
+    const w = this.store.workspace(ws);
+    if (!w) return;
+    const ids = this.ordered(w).map((s) => s.id);
+    const i = ids.indexOf(sid);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j]!, ids[i]!];
+    Sidebar.setOrder(w.path, ids);
+    this.render();
+  }
+
+  /** Dragging a chat's icon: a line shows where it goes, among its project's chats. */
+  private reorderStart(e: MouseEvent, ws: string, s: Session): void {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const y0 = e.clientY;
+    let moving = false;
+    let target: { sid: string | null; row: HTMLElement | null } = { sid: null, row: null };
+    const clear = (): void => document.querySelectorAll('#projects .drop-before, #projects .drop-after').forEach((x) => x.classList.remove('drop-before', 'drop-after'));
+    const move = (ev: MouseEvent): void => {
+      if (!moving && Math.abs(ev.clientY - y0) < 4) return;
+      if (!moving) {
+        moving = true;
+        document.body.classList.add('reordering');
+      }
+      clear();
+      const row = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>('#projects .chat-row');
+      const info = row && this.index.get(row.dataset.key || '');
+      if (!row || !info || info.kind !== 'c' || info.ws !== ws) {
+        target = { sid: null, row: null };
+        return;
+      }
+      const r = row.getBoundingClientRect();
+      const after = ev.clientY > r.top + r.height / 2;
+      row.classList.add(after ? 'drop-after' : 'drop-before');
+      if (!after) target = { sid: info.s.id, row };
+      else {
+        // Before the next chat of the project, or last.
+        const w = this.store.workspace(ws)!;
+        const ids = this.ordered(w).map((x) => x.id);
+        target = { sid: ids[ids.indexOf(info.s.id) + 1] ?? null, row };
+      }
+    };
+    const up = (): void => {
+      removeEventListener('mousemove', move);
+      removeEventListener('mouseup', up);
+      document.body.classList.remove('reordering');
+      clear();
+      if (moving) {
+        this.dragJustEnded = true;
+        if (target.row) this.move(ws, s.id, target.sid);
+      }
+    };
+    addEventListener('mousemove', move);
+    addEventListener('mouseup', up);
+  }
+
   /** Hold the button on a chat and drag over others to select them. */
   private dragStart(e: MouseEvent, ws: string, s: Session): void {
-    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || (e.target as Element).closest('.twisty, input')) return;
+    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || (e.target as Element).closest('.twisty, input, .grip')) return;
     const startKey = Store.key(ws, s.id);
     const y0 = e.clientY;
     let dragging = false;
@@ -316,6 +437,12 @@ export class Sidebar {
     };
     addEventListener('mousemove', move);
     addEventListener('mouseup', up);
+  }
+
+  /** Alt+Shift+↑/↓: moves the open chat in its project. */
+  nudgeCurrent(dir: number): void {
+    const cur = this.store.cur;
+    if (cur && !Store.isChild(cur.sid) && this.store.sessionOf(cur.ws, cur.sid)) this.nudge(cur.ws, cur.sid, dir);
   }
 
   clearSelection(): boolean {
@@ -409,6 +536,13 @@ export class Sidebar {
     const app = this.app;
     const items: MenuEntry[] = [
       { icon: 'open', label: 'Open', kbd: 'Enter', run: () => app.select(ws, s.id) },
+      {
+        icon: 'open', label: 'Open in new tab',
+        run: () => {
+          app.tabs.openNew();
+          app.select(ws, s.id);
+        },
+      },
       { icon: 'edit', label: 'Rename…', kbd: 'F2', run: () => app.rename(ws, s) },
       {
         icon: 'tune', label: 'Switch model…', kbd: 'Alt+M',
@@ -434,8 +568,10 @@ export class Sidebar {
       });
     }
     items.push('-', this.selectToggle(key));
+    items.push({ icon: 'chevDown', label: 'Move up', kbd: 'Alt+Shift+↑', run: () => this.nudge(ws, s.id, -1) });
+    items.push({ icon: 'chevDown', label: 'Move down', kbd: 'Alt+Shift+↓', run: () => this.nudge(ws, s.id, 1) });
     items.push({ icon: 'link', label: 'Copy link', run: () => app.router.copy(ws, s.id) });
-    items.push({ icon: 'open', label: 'Open in new tab', run: () => window.open(app.router.link(ws, s.id), '_blank', 'noopener') });
+    items.push({ icon: 'open', label: 'Open in a browser tab', run: () => window.open(app.router.link(ws, s.id), '_blank', 'noopener') });
     items.push({ icon: 'copy', label: 'Copy title', run: () => Clipboard.copy(s.title || '') });
     items.push({ icon: 'del', label: 'Delete chat…', kbd: 'Del', danger: true, run: () => void app.deleteSession(ws, s) });
     return items;
@@ -473,6 +609,10 @@ export class Sidebar {
       '-',
       { icon: 'link', label: 'Copy link', run: () => this.app.router.copy(w.id, ProjectView.SID) },
       { icon: 'copy', label: 'Copy path', run: () => Clipboard.copy(w.path) },
+      ...(Sidebar.orders()[w.path] ? [{ icon: 'tune' as const, label: 'Sort chats by recent activity', run: () => {
+        Sidebar.setOrder(w.path, null);
+        this.render();
+      } }] : []),
       { icon: 'tune', label: 'Project health…', run: () => this.app.health.open(w.id) },
       '-',
       ...this.app.modes.entries(w.id),

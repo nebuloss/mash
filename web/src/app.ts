@@ -22,6 +22,7 @@ import { NewSubagent } from './newsub';
 import { ProjectView } from './project';
 import { SystemPanel } from './system';
 import { Pauser } from './pause';
+import { Tabs } from './tabs';
 import { Router } from './router';
 import { Sheet } from './sheet';
 import { QueueView } from './queue';
@@ -77,6 +78,7 @@ export class MashApp {
   readonly projects = new ProjectView(this);
   readonly system = new SystemPanel(this);
   readonly pauser = new Pauser(this);
+  readonly tabs = new Tabs(this);
   readonly router = new Router(this);
   readonly keyboard = new Keyboard(this);
   readonly theme = new Theme(this.ui.theme);
@@ -362,6 +364,7 @@ export class MashApp {
 
   select(ws: string, sid: string, closeDrawer = true): void {
     const store = this.store;
+    this.tabs.leaving();
     if (NewSubagent.isDraft(sid) || ProjectView.is(sid) || ProjectView.isHome(sid)) {
       // A project's page, or a subagent not started yet: no session's
       // messages, the field writes a new chat or the subagent's task.
@@ -381,6 +384,7 @@ export class MashApp {
       this.composer.opened(ws, sid);
       this.attention.update();
       this.router.opened(ws, sid);
+      this.tabs.opened(ws, sid);
       if (closeDrawer) this.ui.setDrawer(false);
       return;
     }
@@ -397,6 +401,9 @@ export class MashApp {
     store.results.clear();
     store.progress.clear();
     this.chat.clear();
+    this.tabs.opened(ws, sid);
+    // A tab coming back shows what it had at once; it is read again below.
+    if (this.tabs.restore(sid)) this.chat.renderAll(true);
     this.sidebar.render();
     this.header.render();
     this.composer.render();
@@ -481,6 +488,7 @@ export class MashApp {
       const s = await this.api.post<Session>(`/api/ws/${ws}/sessions`);
       // The live "created" event may have added it already.
       this.store.upsert(ws, s);
+      this.tabs.openNew();
       this.select(ws, s.id);
       this.composer.focus();
     } catch (e) {

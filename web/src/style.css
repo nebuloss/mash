@@ -927,3 +927,31 @@ body.drag-select, body.drag-select * { cursor: ns-resize !important; }
 .paused-note > svg { color: var(--primary); }
 .badge.paused { background: var(--secondary-container); color: var(--on-secondary-container); }
 .fab-sm.pause { background: var(--secondary-container); color: var(--on-secondary-container); }
+
+/* ---- Tabs: the chats being worked on ---- */
+.tabs { display: flex; gap: 2px; padding: 6px 8px 0; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--outline-variant); flex: none; }
+.tabs::-webkit-scrollbar { display: none; }
+.tabs[hidden] { display: none; }
+.tab { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 220px; flex: 0 1 auto; padding: 6px 6px 6px 10px; border-radius: 10px 10px 0 0; color: var(--on-surface-variant); cursor: pointer; user-select: none; font-size: 13px; position: relative; }
+.tab:hover { background: var(--surface-container-high); color: var(--on-surface); }
+.tab.active { background: var(--surface-container-highest, var(--surface-container-high)); color: var(--on-surface); }
+.tab.active::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: 0; height: 2px; border-radius: 2px; background: var(--primary); }
+.tab > svg { width: 16px; height: 16px; flex: none; }
+.tab-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.tab-state { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.tab-state.busy { background: var(--primary); animation: tab-pulse 1.2s ease-in-out infinite; }
+.tab-state.unread { background: var(--primary); }
+.tab-state.paused { background: var(--outline); }
+.tab-state.needs { width: auto; height: 16px; padding: 0 5px; border-radius: 8px; background: var(--error); color: var(--on-error); font: 700 11px/16px inherit; }
+@keyframes tab-pulse { 50% { opacity: .35; } }
+.tab-close { flex: none; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; cursor: pointer; opacity: 0; }
+.tab-close svg { width: 14px; height: 14px; }
+.tab:hover .tab-close, .tab.active .tab-close, .tab-close:focus-visible { opacity: 1; }
+.tab-close:hover { background: var(--surface-container-highest, var(--outline-variant)); }
+@media (hover: none) { .tab-close { opacity: 1; } }
+
+/* Reordering chats by their icon. */
+#projects .chat-row .grip { cursor: grab; }
+body.reordering, body.reordering * { cursor: grabbing !important; user-select: none; }
+#projects .chat-row.drop-before { box-shadow: inset 0 2px 0 var(--primary); }
+#projects .chat-row.drop-after { box-shadow: inset 0 -2px 0 var(--primary); }

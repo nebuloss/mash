@@ -80,8 +80,23 @@ export class Keyboard {
     }
     if (app.dialogs.isOpen()) return; // Dialogs keep their keys.
     // Alt shortcuts work everywhere, even while typing.
+    if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && (e.code === 'ArrowUp' || e.code === 'ArrowDown')) {
+      e.preventDefault();
+      app.sidebar.nudgeCurrent(e.code === 'ArrowUp' ? -1 : 1);
+      return;
+    }
+    if (e.altKey && !e.ctrlKey && !e.metaKey && /^Digit[1-9]$/.test(e.code)) {
+      e.preventDefault();
+      // Alt+9 is the last tab, as in browsers.
+      const n = Number(e.code.slice(5));
+      app.tabs.go(n === 9 ? -1 : n - 1);
+      return;
+    }
     if (e.altKey && !e.ctrlKey && !e.metaKey) {
       switch (e.code) {
+        case 'KeyW': app.tabs.closeCurrent(); break;
+        case 'BracketLeft': app.tabs.step(-1); break;
+        case 'BracketRight': app.tabs.step(1); break;
         case 'ArrowUp': app.sidebar.step(-1); break;
         case 'ArrowDown': app.sidebar.step(1); break;
         case 'KeyN': {
