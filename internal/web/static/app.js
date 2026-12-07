@@ -36,6 +36,8 @@
     bolt: svg("M11 21h-1l1-7H7.5c-.58 0-.57-.32-.38-.66.19-.34.05-.08.07-.12C8.48 10.94 10.42 7.54 13 3h1l-1 7h3.5c.49 0 .56.33.47.51l-.07.15C12.96 17.55 11 21 11 21z"),
     terminal: svg("M20 4H4c-1.11 0-2 .9-2 2v12c0 1.1.89 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.89-2-2-2zm0 14H4V8h16v10zm-2-1h-6v-2h6v2zM7.5 17l-1.41-1.41L8.67 13l-2.59-2.59L7.5 9l4 4-4 4z"),
     puzzle: svg("M20.5 11H19V7c0-1.1-.9-2-2-2h-4V3.5C13 2.12 11.88 1 10.5 1S8 2.12 8 3.5V5H4c-1.1 0-1.99.9-1.99 2v3.8H3.5c1.49 0 2.7 1.21 2.7 2.7s-1.21 2.7-2.7 2.7H2V20c0 1.1.9 2 2 2h3.8v-1.5c0-1.49 1.21-2.7 2.7-2.7 1.49 0 2.7 1.21 2.7 2.7V22H17c1.1 0 2-.9 2-2v-4h1.5c1.38 0 2.5-1.12 2.5-2.5S21.88 11 20.5 11z"),
+    checkBox: svg("M19 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.11 0 2-.9 2-2V5c0-1.1-.89-2-2-2zm-9 14l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z", "icon t-icon"),
+    selectIcon: svg("M3 5h2V3c-1.1 0-2 .9-2 2zm0 8h2v-2H3v2zm4 8h2v-2H7v2zM3 9h2V7H3v2zm10-6h-2v2h2V3zm6 0v2h2c0-1.1-.9-2-2-2zM5 21v-2H3c0 1.1.9 2 2 2zm-2-4h2v-2H3v2zM9 3H7v2h2V3zm2 18h2v-2h-2v2zm8-8h2v-2h-2v2zm0 8c1.1 0 2-.9 2-2h-2v2zm0-12h2V7h-2v2zm0 8h2v-2h-2v2zm-4 4h2v-2h-2v2zm0-16h2V3h-2v2zM7 17h10V7H7v10zm2-8h6v6H9V9z"),
     eye: svg("M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"),
   };
   // Tools that start a subagent; its session id is "<message id>$$<call id>".
@@ -71,6 +73,10 @@
     fetchedChild: new Set(),
   };
   const treeIndex = new Map(); // tree row key -> what it shows, for the keyboard
+  // Chats selected for bulk actions, as "ws/sid"; the anchor is where a
+  // Shift-click range starts. In select mode (from the menu, for touch)
+  // taps toggle instead of opening.
+  const sel = { set: new Set(), anchor: null, mode: false };
   const keyOf = (ws, sid) => ws + "/" + sid;
   const isCur = (ws, sid) => st.cur && st.cur.ws === ws && st.cur.sid === sid;
 
@@ -448,6 +454,7 @@
       }
       nav.append(box);
     }
+    renderSelbar();
     // One row takes Tab; arrows move from there.
     const rows = nav.querySelectorAll(".tree-row");
     const entry = nav.querySelector(".tree-row.active") || rows[0];
@@ -458,6 +465,114 @@
     }
   }
 
+  // ---- Selecting chats ------------------------------------------------
+  function chatKeys() {
+    return [...document.querySelectorAll("#projects .chat-row")].map((r) => {
+      const i = treeIndex.get(r.dataset.key);
+      return i && i.ws + "/" + i.s.id;
+    }).filter(Boolean);
+  }
+  function selectRange(fromKey, toKey, add) {
+    const keys = chatKeys();
+    let a = keys.indexOf(fromKey), b = keys.indexOf(toKey);
+    if (a < 0) a = b;
+    if (b < 0) return;
+    if (!add) sel.set.clear();
+    for (let i = Math.min(a, b); i <= Math.max(a, b); i++) sel.set.add(keys[i]);
+  }
+  function toggleSel(key) {
+    sel.set.has(key) ? sel.set.delete(key) : sel.set.add(key);
+    sel.anchor = key;
+    if (!sel.set.size) sel.mode = false;
+  }
+  function clearSel() {
+    if (!sel.set.size && !sel.mode) return false;
+    sel.set.clear();
+    sel.mode = false;
+    sel.anchor = null;
+    renderSidebar();
+    return true;
+  }
+
+  let dragJustEnded = false;
+  function chatClick(e, ws, s) {
+    if (dragJustEnded) { dragJustEnded = false; return; }
+    const key = ws + "/" + s.id;
+    if (e.ctrlKey || e.metaKey || sel.mode) { toggleSel(key); renderSidebar(); return; }
+    if (e.shiftKey) { selectRange(sel.anchor || (st.cur && keyOf(st.cur.ws, st.cur.sid)), key, false); renderSidebar(); return; }
+    if (sel.set.size) clearSel();
+    sel.anchor = key;
+    select(ws, s.id);
+  }
+
+  // Hold the button on a chat and drag over others to select them.
+  function dragStart(e, ws, s) {
+    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.target.closest(".twisty, input")) return;
+    const startKey = ws + "/" + s.id;
+    const y0 = e.clientY;
+    let dragging = false;
+    const move = (ev) => {
+      if (!dragging && Math.abs(ev.clientY - y0) < 6) return;
+      if (!dragging) { dragging = true; document.body.classList.add("drag-select"); }
+      const under = document.elementFromPoint(ev.clientX, ev.clientY);
+      const row = under && under.closest("#projects .chat-row");
+      const info = row && treeIndex.get(row.dataset.key);
+      if (!info) return;
+      selectRange(startKey, info.ws + "/" + info.s.id, false);
+      sel.anchor = startKey;
+      renderSidebar();
+    };
+    const up = () => {
+      removeEventListener("mousemove", move);
+      removeEventListener("mouseup", up);
+      document.body.classList.remove("drag-select");
+      if (dragging) dragJustEnded = true; // The click that follows must not open a chat.
+    };
+    addEventListener("mousemove", move);
+    addEventListener("mouseup", up);
+  }
+
+  function renderSelbar() {
+    const bar = $("selbar");
+    // Drop chats that went away.
+    for (const k of [...sel.set]) {
+      const [ws, sid] = k.split("/");
+      if (!(st.sessions[ws] || []).some((x) => x.id === sid)) sel.set.delete(k);
+    }
+    bar.hidden = !sel.set.size && !sel.mode;
+    if (bar.hidden) return;
+    $("selcount").textContent = sel.set.size ? `${sel.set.size} selected` : "Tap chats to select";
+    $("seldelete").disabled = !sel.set.size;
+  }
+
+  async function deleteSelected() {
+    const picked = [...sel.set].map((k) => {
+      const [ws, sid] = k.split("/");
+      return { ws, s: (st.sessions[ws] || []).find((x) => x.id === sid) };
+    }).filter((x) => x.s);
+    if (!picked.length) return;
+    const names = picked.slice(0, 4).map((x) => "“" + (x.s.title || "New chat") + "”").join(", ") + (picked.length > 4 ? ` and ${picked.length - 4} more` : "");
+    const yes = await confirmDialog({
+      title: picked.length === 1 ? "Delete this chat?" : `Delete ${picked.length} chats?`,
+      text: `${names} will be deleted with all their messages. This cannot be undone.`,
+      ok: picked.length === 1 ? "Delete" : `Delete ${picked.length}`, icon: "del", danger: true,
+    });
+    if (!yes) return;
+    let failed = 0;
+    for (const { ws, s } of picked) {
+      try {
+        await api(`/api/ws/${ws}/sessions/${encodeURIComponent(s.id)}`, { method: "DELETE" });
+        st.sessions[ws] = (st.sessions[ws] || []).filter((x) => x.id !== s.id);
+        if (isCur(ws, s.id)) { st.cur = null; st.msgs.clear(); $("messages").replaceChildren(); }
+      } catch { failed++; }
+    }
+    sel.set.clear();
+    sel.mode = false;
+    if (!st.cur) { renderHeader(); renderComposer(); renderEmpty(); pickDefault(); }
+    renderSidebar();
+    toast(failed ? `${picked.length - failed} deleted, ${failed} failed` : `${picked.length} deleted`, !!failed);
+  }
+
   function toggleFold(w) {
     st.folded.has(w.path) ? st.folded.delete(w.path) : st.folded.add(w.path);
     try { localStorage.setItem("folded", JSON.stringify([...st.folded])); } catch {}
@@ -465,8 +580,10 @@
   }
 
   function chatRow(ws, s, viewed, kids, watching) {
-    const b = el("div", "tree-row chat-row state" + (isCur(ws, s.id) ? " active" : ""));
+    const picked = sel.set.has(ws + "/" + s.id);
+    const b = el("div", "tree-row chat-row state" + (isCur(ws, s.id) ? " active" : "") + (picked ? " selected" : ""));
     b.dataset.key = "c:" + s.id;
+    b.setAttribute("aria-selected", String(picked));
     b.tabIndex = -1;
     b.setAttribute("role", "treeitem");
     if (kids.length) {
@@ -483,7 +600,7 @@
       };
       b.append(t);
     } else b.append(el("span", "twisty-space"));
-    b.insertAdjacentHTML("beforeend", ICON.chat);
+    b.insertAdjacentHTML("beforeend", picked ? ICON.checkBox : ICON.chat);
     b.dataset.sid = s.id;
     const label = el("span", "label", s.title || "New chat");
     label.ondblclick = (e) => { e.stopPropagation(); rename(ws, s); };
@@ -503,7 +620,8 @@
       b.append(badge);
     }
     b.append(el("span", "meta", ago(s.updated_at)));
-    b.onclick = () => select(ws, s.id);
+    b.onclick = (e) => chatClick(e, ws, s);
+    b.addEventListener("mousedown", (e) => dragStart(e, ws, s));
     return b;
   }
 
@@ -1537,6 +1655,13 @@
   }
 
   function chatMenu(ws, s) {
+    const key = ws + "/" + s.id;
+    if (sel.set.size > 1 && sel.set.has(key)) {
+      return [
+        { icon: "del", label: `Delete ${sel.set.size} chats…`, kbd: "Del", danger: true, run: deleteSelected },
+        { icon: "close", label: "Clear selection", kbd: "Esc", run: clearSel },
+      ];
+    }
     const items = [
       { icon: "open", label: "Open", kbd: "Enter", run: () => select(ws, s.id) },
       { icon: "edit", label: "Rename…", kbd: "F2", run: () => renameSession(ws, s) },
@@ -1544,7 +1669,8 @@
       { icon: "compress", label: "Compact (summarize)", run: () => api(`/api/ws/${ws}/sessions/${encodeURIComponent(s.id)}/command`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "builtin", id: "compact" }) }).then(() => toast("Compacting…"), (e) => toast(e.message, true)) },
     ];
     if (s.is_busy) items.push({ icon: "stop", label: "Stop the agent", kbd: "Esc Esc", run: () => stopSession(ws, s.id) });
-    items.push("-", { icon: "copy", label: "Copy title", run: () => copyText(s.title || "") });
+    items.push("-", { icon: "selectIcon", label: sel.set.has(key) ? "Unselect" : "Select", kbd: "Ctrl+click", run: () => { toggleSel(key); sel.mode = matchMedia("(hover: none)").matches && sel.set.size > 0; renderSidebar(); } });
+    items.push({ icon: "copy", label: "Copy title", run: () => copyText(s.title || "") });
     items.push({ icon: "del", label: "Delete chat…", kbd: "Del", danger: true, run: () => deleteSession(ws, s) });
     return items;
   }
@@ -1621,6 +1747,10 @@
       ["F2", "Rename"],
       ["Del", "Delete the chat"],
       ["Menu  Shift+F10", "More actions"],
+      ["Ctrl+click  Shift+click", "Select chats (or drag over them)"],
+      ["Space  Shift+↑  Shift+↓", "Select from the keyboard"],
+      ["Ctrl+A", "Select every chat of the project"],
+      ["Del", "Delete the selected chats"],
     ]],
     ["Message", [
       ["Enter", "Send"],
@@ -1695,6 +1825,31 @@
       else { st.shutChats.add(info.s.id); st.openChats.delete(info.s.id); }
       renderSidebar();
     };
+    const chatKey = info.kind === "c" ? info.ws + "/" + info.s.id : null;
+    if (e.shiftKey && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      let j = i + step;
+      while (rows[j] && !rows[j].classList.contains("chat-row")) j += step;
+      const next = rows[j] && treeIndex.get(rows[j].dataset.key);
+      if (next) {
+        if (!sel.anchor && chatKey) sel.anchor = chatKey;
+        const nextKey = next.ws + "/" + next.s.id;
+        selectRange(sel.anchor, nextKey, false);
+        renderSidebar();
+        focus(byKey(rows[j].dataset.key));
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key === "a") {
+      const ws = info.kind === "p" ? info.w.id : info.ws;
+      for (const s of st.sessions[ws] || []) if (!s.parent_session_id) sel.set.add(ws + "/" + s.id);
+      renderSidebar();
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     switch (e.key) {
       case "ArrowDown": focus(rows[i + 1]); break;
       case "ArrowUp": focus(rows[i - 1]); break;
@@ -1711,8 +1866,11 @@
         else if (info.kind === "s") focus(byKey("c:" + info.parent));
         else if (info.kind === "c") focus(byKey("p:" + info.ws));
         break;
-      case "Enter":
       case " ":
+        if (chatKey) { toggleSel(chatKey); renderSidebar(); break; }
+        if (info.kind === "p") toggleFold(info.w);
+        break;
+      case "Enter":
         if (info.kind === "p") toggleFold(info.w);
         else { select(info.ws, info.s.id); if (!isChild(info.s.id)) $("input").focus(); }
         break;
@@ -1721,7 +1879,8 @@
         break;
       case "Delete":
       case "Backspace":
-        if (info.kind === "c") deleteSession(info.ws, info.s);
+        if (sel.set.size && (!chatKey || sel.set.has(chatKey) || sel.set.size > 1)) deleteSelected();
+        else if (info.kind === "c") deleteSession(info.ws, info.s);
         break;
       case "ContextMenu":
         menuAt(row, info.kind === "p" ? projectMenu(info.w) : info.kind === "c" ? chatMenu(info.ws, info.s) : subMenu(info.ws, info.s));
@@ -1777,6 +1936,7 @@
       if (!$("model-pop").hidden) { closeModelPop(); $("model").focus(); return; }
       if (!$("dialog-scrim").hidden) { closeDialog(); return; }
       if (slash.open) return; // The field closes it.
+      if (clearSel()) return;
       if ($("app").classList.contains("drawer-open")) { setDrawer(false); return; }
       const s = curSession();
       if (s && s.is_busy && !e.repeat) {
@@ -1939,6 +2099,8 @@
     $("projects").addEventListener("keydown", treeKey);
     $("model-pop").addEventListener("keydown", modelPopKey);
     $("help-close").onclick = closeDialog;
+    $("seldelete").onclick = deleteSelected;
+    $("selclear").onclick = clearSel;
     $("help-open").onclick = openHelp;
     try { if (localStorage.getItem("sidebar") === "hidden" && !matchMedia("(max-width: 860px)").matches) $("app").classList.add("sidebar-hidden"); } catch {}
     $("input").addEventListener("input", () => { hist.idx = -1; });

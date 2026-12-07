@@ -611,3 +611,18 @@ kbd {
 /* The focused dialog button must be obvious: Enter presses it. */
 .dialog-actions .text-btn:focus-visible { outline: 3px solid var(--primary); outline-offset: 3px; }
 .dialog-actions .text-btn.danger:focus-visible { outline-color: var(--error); }
+
+/* Selecting chats */
+.tree-row.selected { background: color-mix(in srgb, var(--tertiary) 18%, transparent); color: var(--on-surface); }
+.tree-row.selected .t-icon { color: var(--tertiary); opacity: 1; }
+.tree-row.selected.active { background: color-mix(in srgb, var(--tertiary) 26%, var(--secondary-container)); }
+body.drag-select, body.drag-select * { cursor: ns-resize !important; }
+.selbar {
+  display: flex; align-items: center; gap: 8px; margin: 0 12px 4px; padding: 4px 6px 4px 4px; border-radius: var(--shape-full);
+  background: var(--tertiary-container); color: var(--on-tertiary-container); animation: rise .15s var(--ease);
+}
+.selbar .icon-btn { color: inherit; width: 36px; height: 36px; }
+.selbar .icon-btn .icon { width: 20px; height: 20px; }
+.selcount { flex: 1; font: 500 14px/20px var(--font); }
+.selbar .text-btn { padding: 6px 16px; }
+.selbar .text-btn:disabled { opacity: .5; }
