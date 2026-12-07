@@ -650,3 +650,11 @@ body.drag-select, body.drag-select * { cursor: ns-resize !important; }
 .msg.queued .bubble { background: none; color: var(--on-surface-variant); border: 1.5px dashed var(--outline); }
 
 .readonly-note .text-btn { margin-left: 4px; padding: 4px 12px; }
+
+/* Suspend / resume / stop on a running command */
+.tool .t-ctl { flex: none; display: flex; align-items: center; gap: 2px; }
+.tool .t-ctl:empty { display: none; }
+.tool .t-ctl .icon-btn.small { width: 28px; height: 28px; }
+.tool .t-ctl .icon-btn.danger { color: var(--error); }
+.tool .t-badge { font: 500 11.5px/16px var(--font); color: var(--on-tertiary-container); background: var(--tertiary-container); border-radius: 8px; padding: 2px 8px; margin-right: 4px; }
+.tool.suspended .t-state .spinner { animation-play-state: paused; opacity: .5; }

@@ -28,6 +28,8 @@
     caret: svg("M10 17l5-5-5-5v10z", "icon caret"),
     edit: svg("M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34a.9959.9959 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"),
     stop: svg("M6 6h12v12H6z"),
+    pause: svg("M6 19h4V5H6v14zm8-14v14h4V5h-4z"),
+    play: svg("M8 5v14l11-7z"),
     del: svg("M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"),
     copy: svg("M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"),
     compress: svg("M8 19h3v3h2v-3h3l-4-4-4 4zm8-15h-3V1h-2v3H8l4 4 4-4zM4 9v2h16V9H4zm0 3h16v2H4z"),
@@ -327,6 +329,9 @@
     st.queue = [];
     renderQueue();
     loadQueue();
+    st.procs = [];
+    st.procByCall = new Map();
+    setTimeout(loadProcs, 500);
     loadMessages();
     if (isChild(sid)) fetchChild(sid);
     st.model = null;
@@ -1012,7 +1017,9 @@
     const state = el("span", "t-state");
     if (!done) state.append(el("span", "spinner"));
     else state.innerHTML = r.is_error ? ICON.err : ICON.ok;
-    sum.append(chev, name, arg, state);
+    const ctl = el("span", "t-ctl");
+    sum.append(chev, name, arg, ctl, state);
+    fillCtl(node, call.id);
 
     const body = el("div", "tool-body");
     const input = parseJSON(call.input);
@@ -1362,7 +1369,111 @@
     const failed = res.filter((r) => r.status === "rejected");
     if (failed.length) toast("Could not stop: " + failed[0].reason.message, true);
     else toast(ids.length > 1 ? `Stopped ${ids.length} agents.` : "Stopped.");
+    for (const t of [700, 2500, 6000]) setTimeout(() => ids.forEach((id) => refreshSession(ws, id)), t);
   }
+
+  // refreshSession reads a session again and updates the page with it.
+  async function refreshSession(ws, sid) {
+    try {
+      const s = await api(`/api/ws/${ws}/sessions/${encodeURIComponent(sid)}`);
+      if (isChild(sid)) st.children.set(sid, { ...st.children.get(sid), ...s });
+      else upsertSession(ws, s);
+    } catch { return; }
+    if (!st.cur || st.cur.ws !== ws) return;
+    if (isChild(sid)) updateSubCard(sid);
+    renderSidebar();
+    renderHeader();
+    renderComposer();
+    renderTyping();
+  }
+
+  // Subagents shown as working are read again now and then: crush does not
+  // always say when one ends.
+  setInterval(() => {
+    if (!st.cur || document.visibilityState !== "visible") return;
+    for (const k of st.children.values()) if (k.is_busy) refreshSession(st.cur.ws, k.id);
+  }, 5000);
+
+  // ---- Commands the agent runs ----------------------------------------
+  // Crush runs each command as its own process group; mash lists those of
+  // the open project, and each running bash call gets suspend, resume and
+  // stop buttons for its processes.
+  st.procs = [];
+  st.procByCall = new Map();
+
+  function attributeProcs() {
+    const calls = [];
+    for (const m of st.msgs.values()) {
+      const t0 = (m.created_at < 1e12 ? m.created_at * 1000 : m.created_at) - 2000;
+      for (const p of m.parts || []) {
+        if (p.type !== "tool_call" || p.data.name !== "bash") continue;
+        const input = parseJSON(p.data.input) || {};
+        const words = new Set(String(input.command || "").split(/[^\w./+@-]+/).filter(Boolean).map((w) => w.split("/").pop()));
+        calls.push({ id: p.data.id, t0, words });
+      }
+    }
+    calls.sort((a, b) => b.t0 - a.t0);
+    const map = new Map();
+    for (const pr of st.procs) {
+      const names = pr.argv.slice(0, 3).map((a) => a.split("/").pop());
+      const c = calls.find((c) => c.t0 <= pr.start && names.some((n) => c.words.has(n)));
+      if (!c) continue;
+      if (!map.has(c.id)) map.set(c.id, []);
+      map.get(c.id).push(pr);
+    }
+    st.procByCall = map;
+    for (const node of document.querySelectorAll("#messages .tool[data-call]")) fillCtl(node, node.dataset.call);
+  }
+
+  function fillCtl(node, id) {
+    const ctl = node.querySelector(":scope > summary .t-ctl");
+    if (!ctl) return;
+    const ps = st.procByCall.get(id) || [];
+    ctl.replaceChildren();
+    node.classList.toggle("suspended", ps.some((p) => p.suspended));
+    if (!ps.length) return;
+    const suspended = ps.some((p) => p.suspended);
+    const desc = ps.map((p) => `${p.argv.join(" ").slice(0, 80)} (pid ${p.pid}${p.count > 1 ? `, ${p.count} processes` : ""})`).join("\n");
+    if (suspended) ctl.append(el("span", "t-badge", "suspended"));
+    const btn = (icon, label, action, cls = "") => {
+      const b = el("button", "icon-btn small " + cls);
+      b.type = "button";
+      b.innerHTML = ICON[icon];
+      b.title = label + "\n" + desc;
+      b.setAttribute("aria-label", label);
+      b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); procAction(ps, action); };
+      return b;
+    };
+    ctl.append(suspended ? btn("play", "Resume", "resume") : btn("pause", "Suspend", "suspend"), btn("stop", "Stop this command", "stop", "danger"));
+  }
+
+  async function procAction(ps, action) {
+    if (!st.cur) return;
+    const ws = st.cur.ws;
+    const res = await Promise.allSettled(ps.map((p) => api(`/api/ws/${ws}/procs/${p.pid}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }),
+    })));
+    const bad = res.find((r) => r.status === "rejected");
+    if (bad) toast(bad.reason.message, true);
+    else toast({ suspend: "Suspended.", resume: "Resumed.", stop: "Stopped the command." }[action]);
+    setTimeout(loadProcs, 200);
+    if (action === "stop") setTimeout(loadProcs, 3500);
+  }
+
+  async function loadProcs() {
+    if (!st.cur) return;
+    const ws = st.cur.ws;
+    try {
+      const l = await api(`/api/ws/${ws}/procs`);
+      if (!st.cur || st.cur.ws !== ws) return;
+      st.procs = l;
+    } catch { st.procs = []; }
+    attributeProcs();
+  }
+  setInterval(() => {
+    if (!st.cur || document.visibilityState !== "visible") return;
+    if (running().length || st.procs.length) loadProcs();
+  }, 2000);
 
   function stop() {
     if (st.cur) stopAll(st.cur.ws, st.cur.sid);
