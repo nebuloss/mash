@@ -658,7 +658,14 @@ body.drag-select, body.drag-select * { cursor: ns-resize !important; }
 .tool.suspended .t-state .spinner { animation-play-state: paused; opacity: .5; }
 
 /* ---- Requests: permissions, questions, GPG and SSH ---------------------- */
-.asks { padding: 0 16px; max-height: 55vh; overflow-y: auto; background: var(--surface); }
+/* The card stays whole; only its body scrolls, so it never runs into the
+   messages above and its title and buttons stay in view. */
+.asks { flex: none; padding: 0 16px; background: var(--surface); display: flex; flex-direction: column; }
+.ask { display: flex; flex-direction: column; max-height: min(55vh, 560px); }
+.asks:has(.ask + .ask) .ask { max-height: 32vh; }
+.ask-head, .ask-actions { flex: none; }
+.ask > .ask-body { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+@media (max-width: 600px) { .ask { max-height: 50dvh; } }
 .asks > * { max-width: 880px; margin: 8px auto 0; }
 .ask {
   background: var(--surface-container-high); border-radius: var(--shape-l); padding: 14px 16px 10px;
