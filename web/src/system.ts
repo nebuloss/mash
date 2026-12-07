@@ -101,15 +101,15 @@ export class SystemPanel {
     const head = el('h3', 'sys-title');
     head.textContent = `${h.hostname || 'This machine'} · up ${SystemPanel.uptime(h.uptime)}`;
     const tiles = el('div', 'sys-tiles');
-    tiles.append(SystemPanel.tile('CPU', SystemPanel.pct(h.cpu), `${h.cpus} core${h.cpus === 1 ? '' : 's'} · load ${h.load.map((x) => x.toFixed(2)).join(' ')}`, h.cpu / 100));
+    tiles.append(SystemPanel.tile('CPU', SystemPanel.pct(h.cpu), `${h.cpus} core${h.cpus === 1 ? '' : 's'} · load ${h.load[0].toFixed(2)}`, h.cpu / 100));
     const used = h.mem_total - h.mem_avail;
     tiles.append(SystemPanel.tile('Memory', Fmt.size(used), `of ${Fmt.size(h.mem_total)} · ${Fmt.size(h.mem_avail)} free`, h.mem_total ? used / h.mem_total : 0));
     if (h.swap_total) {
       const su = h.swap_total - h.swap_free;
       tiles.append(SystemPanel.tile('Swap', Fmt.size(su), `of ${Fmt.size(h.swap_total)}`, su / h.swap_total));
     }
-    const self = (u: Usage | undefined): string => (u ? `${SystemPanel.pct(u.cpu)} CPU · ${Fmt.size(u.rss)}` : 'not running');
-    tiles.append(SystemPanel.tile('crush', i.crush ? Fmt.size(i.crush.rss) : '—', self(i.crush) + (i.crush?.threads ? ` · ${i.crush.threads} threads` : '')));
+    const self = (u: Usage | undefined): string => (u ? `${SystemPanel.pct(u.cpu)} CPU · pid ${u.pid}` : 'not running');
+    tiles.append(SystemPanel.tile('crush', i.crush ? Fmt.size(i.crush.rss) : '—', self(i.crush)));
     tiles.append(SystemPanel.tile('mash', i.mash ? Fmt.size(i.mash.rss) : '—', self(i.mash)));
     box.append(head, tiles);
     return box;
