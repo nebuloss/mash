@@ -57,6 +57,10 @@ type Hub struct {
 	views map[string]map[string]string
 	// prompts holds the requests waiting for an answer, per workspace.
 	prompts map[string]map[promptKey]*openPrompt
+	// Hooks for what mash itself keeps: see extra.go.
+	observe func(ws, typ, op string, data json.RawMessage)
+	paused  func() json.RawMessage
+	holding bool
 }
 
 // stream is mash's attachment to one workspace. Each has its own client
@@ -165,7 +169,7 @@ func (h *Hub) Run(ctx context.Context) {
 
 func (h *Hub) poll(ctx context.Context) {
 	h.mu.Lock()
-	watching := len(h.subs) > 0 || time.Since(h.lastSub) < releaseAfter
+	watching := len(h.subs) > 0 || time.Since(h.lastSub) < releaseAfter || h.holding
 	h.mu.Unlock()
 	if !watching {
 		h.stopAll()
@@ -309,6 +313,7 @@ type Out struct {
 	Workspaces []crush.Workspace            `json:"workspaces,omitempty"`
 	Views      map[string]map[string]string `json:"views,omitempty"`
 	Prompts    []Prompt                     `json:"prompts,omitempty"`
+	Paused     json.RawMessage              `json:"paused,omitempty"`
 }
 
 func (h *Hub) handle(ws, own string, raw json.RawMessage) {
@@ -358,7 +363,11 @@ func (h *Hub) handle(ws, own string, raw json.RawMessage) {
 	}
 	h.mu.Lock()
 	h.notePromptLocked(ws, ev.Type, data)
+	observe := h.observe
 	h.mu.Unlock()
+	if observe != nil {
+		observe(ws, ev.Type, ev.Payload.Type, data)
+	}
 	b, err := json.Marshal(Out{Kind: "event", WS: ws, Type: ev.Type, Op: ev.Payload.Type, Data: data})
 	if err != nil {
 		return
@@ -384,6 +393,9 @@ func (h *Hub) isOwn(id string) bool {
 // crush terminal, start screen included.
 func (h *Hub) snapshotLocked() []byte {
 	o := Out{Kind: "snapshot", Running: h.running, Workspaces: h.workspaces, Views: h.views, Prompts: h.promptsLocked()}
+	if h.paused != nil {
+		o.Paused = h.paused()
+	}
 	if h.lastErr != nil && !errors.Is(h.lastErr, crush.ErrNotRunning) {
 		o.Error = h.lastErr.Error()
 	}

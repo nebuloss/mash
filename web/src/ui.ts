@@ -47,6 +47,8 @@ export class Ui {
   readonly modelName = byId('model-name');
   readonly modelPop = byId('model-pop');
   readonly stop = byId<HTMLButtonElement>('stop');
+  readonly pause = byId<HTMLButtonElement>('pause');
+  readonly pausedNote = byId('paused');
   readonly send = byId<HTMLButtonElement>('send');
   readonly drop = byId('drop');
   readonly dialogScrim = byId('dialog-scrim');

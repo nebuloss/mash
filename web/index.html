@@ -89,6 +89,7 @@
     <div id="asks" class="asks" hidden></div>
 
     <form id="composer" class="composer" hidden>
+      <div id="paused" class="readonly-note paused-note" hidden></div>
       <div id="readonly" class="readonly-note" hidden></div>
       <div id="slash" class="slash-menu" role="listbox" hidden></div>
       <div id="chips" class="chips"></div>
@@ -115,6 +116,9 @@
           </button>
         </div>
         <div id="model-pop" class="model-pop" role="menu" hidden></div>
+        <button id="pause" class="fab-sm pause" type="button" title="Pause the agent: it carries on when you resume" hidden>
+          <svg class="icon" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+        </button>
         <button id="stop" class="fab-sm stop" type="button" title="Stop the agent" hidden>
           <svg class="icon" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg>
         </button>

@@ -205,6 +205,7 @@ export class Sidebar {
       w.title = 'Waiting for you: a permission or a question';
       b.append(w);
     }
+    if (this.app.pauser.isPaused(s.id)) b.append(Sidebar.pausedBadge());
     const dot = el('span', 'dot' + (s.is_busy ? ' busy' : store.unread.has(key) ? ' unread' : ''));
     if (dot.className !== 'dot') b.append(dot);
     if (viewed.includes(s.id)) {
@@ -236,6 +237,7 @@ export class Sidebar {
     b.append(label);
     b.title = k.title || 'Subagent';
     this.app.menu.bind(b, () => this.subMenu(ws, k));
+    if (this.app.pauser.isPaused(k.id)) b.append(Sidebar.pausedBadge());
     if (k.is_busy) b.append(el('span', 'spinner'));
     b.onclick = (e) => this.click(e, ws, k);
     b.addEventListener('mousedown', (e) => this.dragStart(e, ws, k));
@@ -371,6 +373,12 @@ export class Sidebar {
     Toaster.show(failed ? `${picked.length - failed} deleted, ${failed} failed` : `${picked.length} deleted`, !!failed);
   }
 
+  static pausedBadge(): HTMLElement {
+    const b = el('span', 'badge paused', 'Paused');
+    b.title = 'Paused: resume it from its menu or its page';
+    return b;
+  }
+
   toggleFold(w: Workspace): void {
     const f = this.store.folded;
     if (f.has(w.path)) f.delete(w.path);
@@ -417,6 +425,8 @@ export class Sidebar {
       { icon: 'file', label: 'Files changed…', run: () => void app.files.open(ws, s.id) },
       { icon: 'bot', label: 'New subagent…', run: () => app.newSub.open(ws, s.id) },
     ];
+    if (app.pauser.isPaused(s.id)) items.push({ icon: 'play', label: 'Resume', run: () => void app.pauser.resume(ws, s.id) });
+    else if (app.pauser.canPause(ws, s.id)) items.push({ icon: 'pause', label: 'Pause (resume later)', run: () => void app.pauser.pause(ws, s.id) });
     if (app.stopper.running(ws, s.id).length) {
       items.push({
         icon: 'stop', label: app.store.busyTree(ws, s.id).length > 1 ? 'Stop the agent and its subagents' : 'Stop', kbd: 'Esc Esc',
@@ -436,6 +446,8 @@ export class Sidebar {
     if (this.app.sel.size > 1 && this.app.sel.has(key)) return this.selectionMenu();
     const app = this.app;
     const items: MenuEntry[] = [{ icon: 'open', label: 'Watch', kbd: 'Enter', run: () => app.select(ws, k.id) }];
+    if (app.pauser.isPaused(k.id)) items.push({ icon: 'play', label: 'Resume', run: () => void app.pauser.resume(ws, k.id) });
+    else if (app.pauser.canPause(ws, k.id)) items.push({ icon: 'pause', label: 'Pause (resume later)', run: () => void app.pauser.pause(ws, k.id) });
     if (app.store.busyTree(ws, k.id).length) items.push({ icon: 'stop', label: 'Stop this subagent', run: () => void app.stopper.stopAll(ws, k.id) });
     items.push({ icon: 'edit', label: 'Rename…', kbd: 'F2', run: () => app.rename(ws, k) });
     items.push('-', this.selectToggle(key));

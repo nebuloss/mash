@@ -51,11 +51,20 @@ type Server struct {
 	maxUpload int64
 	mux       *http.ServeMux
 	sampler   procs.Sampler
+	paused    *pauses
 }
 
 // New returns the HTTP handler.
 func New(c *crush.Client, h *hub.Hub, store Store, logins *Logins, maxUpload int64) *Server {
-	srv := &Server{crush: c, hub: h, store: store, logins: logins, maxUpload: maxUpload, mux: http.NewServeMux(), parts: newPartCache(64 << 20)}
+	srv := &Server{crush: c, hub: h, store: store, logins: logins, maxUpload: maxUpload, mux: http.NewServeMux(), parts: newPartCache(64 << 20), paused: newPauses(store.Dir)}
+	if h != nil {
+		h.Observe(srv.holdPaused)
+		h.SetPaused(func() json.RawMessage {
+			b, _ := json.Marshal(srv.paused.list())
+			return b
+		})
+		h.Hold(srv.paused.len() > 0)
+	}
 	dist, _ := fs.Sub(distFS, "dist")
 	files := http.FileServerFS(dist)
 
@@ -120,6 +129,9 @@ func New(c *crush.Client, h *hub.Hub, store Store, logins *Logins, maxUpload int
 	srv.mux.HandleFunc("POST /api/ws/{ws}/sessions/{sid}/model", srv.requireAuth(srv.handleSetSessionModel))
 
 	srv.routeRelays()
+	srv.mux.HandleFunc("GET /api/paused", srv.requireAuth(srv.handlePaused))
+	srv.mux.HandleFunc("POST /api/ws/{ws}/sessions/{sid}/pause", srv.requireAuth(srv.handlePause))
+	srv.mux.HandleFunc("POST /api/ws/{ws}/sessions/{sid}/resume", srv.requireAuth(srv.handleResume))
 
 	srv.mux.HandleFunc("GET /api/logins", srv.requireAuth(srv.handleLogins))
 	srv.mux.HandleFunc("DELETE /api/logins/{id}", srv.requireAuth(srv.handleRemoveLogin))

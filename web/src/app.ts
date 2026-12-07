@@ -21,6 +21,7 @@ import { Pwa } from './pwa';
 import { NewSubagent } from './newsub';
 import { ProjectView } from './project';
 import { SystemPanel } from './system';
+import { Pauser } from './pause';
 import { Router } from './router';
 import { Sheet } from './sheet';
 import { QueueView } from './queue';
@@ -32,7 +33,7 @@ import { Store } from './store';
 import { Subagents } from './subagents';
 import { Theme } from './theme';
 import { Toaster } from './toast';
-import type { AgentEvent, LiveEvent, Message, Session, Snapshot } from './types';
+import type { AgentEvent, LiveEvent, Message, Session, Snapshot, Pause } from './types';
 import { ICON } from './icons';
 import { Ui } from './ui';
 
@@ -75,6 +76,7 @@ export class MashApp {
   readonly newSub = new NewSubagent(this);
   readonly projects = new ProjectView(this);
   readonly system = new SystemPanel(this);
+  readonly pauser = new Pauser(this);
   readonly router = new Router(this);
   readonly keyboard = new Keyboard(this);
   readonly theme = new Theme(this.ui.theme);
@@ -133,6 +135,7 @@ export class MashApp {
     store.workspaces = (m.workspaces || []).slice().sort((a, b) => Fmt.base(a.path).localeCompare(Fmt.base(b.path)));
     store.views = m.views || {};
     this.prompts.setAll(m.prompts);
+    this.pauser.setAll(m.paused);
     for (const w of store.workspaces) {
       if (before.has(w.id) && store.sessions[w.id]) continue;
       void this.loadSessions(w.id);
@@ -167,6 +170,10 @@ export class MashApp {
     }
     if (m.type === 'agent_event') {
       this.onAgentEvent(m.ws, d as unknown as AgentEvent);
+      return;
+    }
+    if (m.type === 'paused') {
+      this.pauser.setAll(d as unknown as Pause[]);
       return;
     }
     if (m.type === 'permission_mode_changed') {

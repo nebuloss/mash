@@ -921,3 +921,8 @@ body.drag-select, body.drag-select * { cursor: ns-resize !important; }
   .sys-proc { grid-template-columns: 52px 1fr 48px; }
   .sys-proc .sys-rss { display: none; }
 }
+
+/* ---- Paused chats ---- */
+.paused-note { background: var(--tertiary-container, var(--secondary-container)); color: var(--on-tertiary-container, var(--on-secondary-container)); }
+.badge.paused { background: var(--tertiary-container, var(--secondary-container)); color: var(--on-tertiary-container, var(--on-secondary-container)); }
+.fab-sm.pause { background: var(--secondary-container); color: var(--on-secondary-container); }

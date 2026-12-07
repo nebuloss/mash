@@ -133,6 +133,7 @@ export class ProjectView {
     if (kids) meta.push(`${kids} subagent${kids === 1 ? '' : 's'}`);
     if (s.cost) meta.push('$' + s.cost.toFixed(2));
     if (s.is_busy) meta.unshift('working');
+    if (app.pauser.isPaused(s.id)) meta.unshift('paused');
     row.append(el('span', 'label', s.title || 'Untitled'), el('span', 'meta', meta.join(' · ')));
     return row;
   }

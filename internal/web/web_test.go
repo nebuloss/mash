@@ -345,3 +345,33 @@ func TestPageURLs(t *testing.T) {
 		}
 	}
 }
+
+func TestPausesPersist(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	p := newPauses(dir)
+	p.update(func(m map[string]pause) {
+		m["a"] = pause{SID: "a", Path: "/p", At: 1}
+		m["k"] = pause{SID: "k", Parent: "a", Name: "betty-x", At: 2}
+	})
+	q := newPauses(dir)
+	if q.len() != 2 {
+		t.Fatalf("got %d paused after reload", q.len())
+	}
+	if x, ok := q.get("k"); !ok || x.Parent != "a" || x.Name != "betty-x" {
+		t.Fatalf("subagent pause lost: %+v", x)
+	}
+}
+
+func TestResumeTexts(t *testing.T) {
+	t.Parallel()
+	s := resumeText([]pause{{Name: "Subagent: betty-x (label x)"}}, "also fix the tests")
+	for _, want := range []string{"Continue your task", "agent_send", "betty-x", "also fix the tests"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("resume text lacks %q:\n%s", want, s)
+		}
+	}
+	if c := resumeChildText("betty-x", ""); !strings.Contains(c, "agent_send") || !strings.Contains(c, "Do nothing else") {
+		t.Errorf("child resume text: %s", c)
+	}
+}

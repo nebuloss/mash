@@ -77,6 +77,7 @@ export interface Snapshot {
   views?: Record<string, Record<string, string>>;
   /** Requests waiting for an answer: permissions, questions, GPG, SSH. */
   prompts?: PendingPrompt[];
+  paused?: Pause[];
 }
 
 /** A request crush is waiting on, as the event stream or a snapshot gives it. */
@@ -247,4 +248,15 @@ export interface SystemInfo {
   crush?: Usage;
   mash?: Usage;
   commands: SystemCommand[];
+}
+
+/** A chat mash holds paused. */
+export interface Pause {
+  sid: string;
+  ws: string;
+  path: string;
+  /** For a subagent: its parent, which resumes it. */
+  parent?: string;
+  name?: string;
+  at: number;
 }

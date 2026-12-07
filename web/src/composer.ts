@@ -3,6 +3,7 @@ import { button, el, Saved } from './dom';
 import { Fmt } from './format';
 import { ICON } from './icons';
 import type { MashApp } from './app';
+import { Pauser } from './pause';
 import { Store } from './store';
 import { Toaster } from './toast';
 import { Ui } from './ui';
@@ -136,19 +137,38 @@ export class Composer {
     ui.readonly.hidden = !child;
     ui.readonly.innerHTML = child ? ICON.eye + '<span>Watching a subagent. To steer it, ask the main agent.</span>' : '';
     const what = app.stopper.running();
-    if (child && what.length) {
+    const cur = app.store.cur;
+    const paused = app.pauser.get(cur.sid);
+    if (child && what.length && !paused) {
+      const p = button('text-btn primary', 'Pause it');
+      p.title = 'Pause this subagent: its main agent resumes it later';
+      p.onclick = () => void app.pauser.pause(cur.ws, cur.sid);
       const b = button('text-btn primary danger', 'Stop it');
       b.title = 'Stop this subagent (Esc Esc)';
       b.onclick = () => app.stopper.stopCurrent();
-      ui.readonly.append(b);
+      ui.readonly.append(p, b);
     }
+    // A paused chat says so, and how to go on.
+    ui.pausedNote.hidden = !paused;
+    if (paused) {
+      ui.pausedNote.innerHTML = ICON.pause + '<span></span>';
+      ui.pausedNote.querySelector('span')!.textContent = child
+        ? `Paused ${Pauser.ago(paused)}. Resuming asks its main agent to tell it to go on.`
+        : `Paused ${Pauser.ago(paused)}: the agent does not run until you resume. A message you send resumes it with that message.`;
+      const r = button('text-btn primary', 'Resume');
+      r.title = 'Carry on where it stopped';
+      r.onclick = () => void app.pauser.resume(cur.ws, cur.sid);
+      ui.pausedNote.append(r);
+    }
+    ui.pause.hidden = child || !app.pauser.canPause(cur.ws, cur.sid);
+    ui.pause.onclick = () => void app.pauser.pause(cur.ws, cur.sid);
     ui.composerRow.hidden = child;
     ui.chips.hidden = child;
     ui.stop.hidden = !what.length || child;
     ui.stop.title = app.stopper.title(what);
     const draft = app.newSub.current();
     const project = app.projects.current();
-    ui.input.placeholder = project ? (Ui.narrow() ? 'New chat' : 'Start a new chat in ' + (app.projects.titles()?.title || 'this project')) : draft ? (Ui.narrow() ? 'The task' : 'The task for the subagent: what to do, and what to report') : s?.is_busy ? (Ui.narrow() ? 'Queue a message' : 'Queue a message for the agent') : Ui.narrow() ? 'Message · / · !' : 'Message the agent · / commands · ! shell';
+    ui.input.placeholder = paused && !child ? (Ui.narrow() ? 'Resume with a message' : 'Resume with a message, or press Resume above') : project ? (Ui.narrow() ? 'New chat' : 'Start a new chat in ' + (app.projects.titles()?.title || 'this project')) : draft ? (Ui.narrow() ? 'The task' : 'The task for the subagent: what to do, and what to report') : s?.is_busy ? (Ui.narrow() ? 'Queue a message' : 'Queue a message for the agent') : Ui.narrow() ? 'Message · / · !' : 'Message the agent · / commands · ! shell';
     this.updateSend();
   }
 
@@ -311,6 +331,20 @@ export class Composer {
     if (!draft && !project && text.startsWith('!') && text.length > 1 && !this.pending.length && !this.skills.length) {
       await this.runShell(ws, sid, text.slice(1).trim());
       return;
+    }
+    // A paused chat: the message resumes it.
+    if (!draft && !project && app.pauser.isPaused(sid)) {
+      const plain = !this.pending.length && !this.skills.length;
+      this.sending = true;
+      this.updateSend();
+      const ok = await app.pauser.resume(ws, sid, plain ? text : '', !plain);
+      this.sending = false;
+      this.updateSend();
+      if (!ok) return;
+      if (plain) {
+        this.clearText(ws, sid);
+        return;
+      }
     }
     this.sending = true;
     this.updateSend();
