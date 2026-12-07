@@ -960,7 +960,6 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
 .workarea { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .panes { flex: 1; min-height: 0; display: flex; --side: 45%; }
 .panes > .main { flex: 1; min-width: 0; }
-.app.split #splitter { display: block; }
 .splitter { flex: none; width: 5px; cursor: col-resize; background: var(--outline-variant); touch-action: none; }
 .splitter:hover { background: var(--primary); }
 .side-pane { flex: 0 0 var(--side); min-width: 0; display: flex; flex-direction: column; background: var(--surface); }

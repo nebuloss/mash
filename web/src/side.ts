@@ -88,6 +88,7 @@ export class SidePane {
     this.store.msgs.clear();
     this.store.results.clear();
     this.root.hidden = false;
+    this.app.ui.splitter.hidden = false;
     this.app.ui.app.classList.add('split');
     this.render();
     if (this.isChat()) void this.load(this.seq);
@@ -98,6 +99,7 @@ export class SidePane {
     this.view = null;
     this.seq++;
     this.root.hidden = true;
+    this.app.ui.splitter.hidden = true;
     this.body.replaceChildren();
     this.app.ui.app.classList.remove('split', 'side-left');
     this.app.tabs.render();
