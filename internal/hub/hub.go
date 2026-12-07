@@ -350,17 +350,12 @@ func (h *Hub) isOwn(id string) bool {
 	return false
 }
 
-// snapshotLocked lists the workspaces where a terminal is viewing a
-// session. The others are closing, or have nobody in them yet; listing
-// them would make projects flicker as mash rechecks them.
+// snapshotLocked lists every workspace the crush server has open. A
+// workspace stays open only while a client holds it, and mash lets go of
+// the ones no terminal is in, so this is the set of projects open in a
+// crush terminal, start screen included.
 func (h *Hub) snapshotLocked() []byte {
-	var shown []crush.Workspace
-	for _, w := range h.workspaces {
-		if _, ok := h.streams[w.ID]; ok && len(h.views[w.ID]) > 0 {
-			shown = append(shown, w)
-		}
-	}
-	o := Out{Kind: "snapshot", Running: h.running, Workspaces: shown, Views: h.views}
+	o := Out{Kind: "snapshot", Running: h.running, Workspaces: h.workspaces, Views: h.views}
 	if h.lastErr != nil && !errors.Is(h.lastErr, crush.ErrNotRunning) {
 		o.Error = h.lastErr.Error()
 	}
