@@ -22,9 +22,14 @@ export class TodoStrip {
     document.addEventListener('pointerdown', (e) => {
       if (this.expanded && !app.ui.todos.contains(e.target as Node)) this.toggle(false);
     });
+    // First, and only that: the same Esc must not count towards stopping
+    // the agent.
     addEventListener('keydown', (e) => {
-      if (this.expanded && e.key === 'Escape') this.toggle(false);
-    });
+      if (!this.expanded || e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      this.toggle(false);
+    }, true);
   }
 
   private toggle(open: boolean): void {
