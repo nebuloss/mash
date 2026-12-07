@@ -570,3 +570,15 @@ button, [role="button"] { -webkit-tap-highlight-color: transparent; touch-action
   .ctx-item { height: 48px; font-size: 15px; }
   .slash-item { min-height: 52px; }
 }
+
+/* Confirmation dialog */
+.dialog.confirm { width: min(400px, 100%); text-align: left; }
+.confirm-icon { display: flex; justify-content: center; margin-bottom: 12px; color: var(--secondary); }
+.confirm-icon .icon { width: 28px; height: 28px; }
+.dialog.confirm.danger .confirm-icon { color: var(--error); }
+.dialog.confirm h2 { text-align: center; margin-bottom: 12px; }
+.dialog.confirm .dialog-desc { margin: 0; line-height: 20px; }
+.text-btn.primary.danger { background: var(--error); color: var(--on-error, #fff); }
+:root { --on-error: #601410; }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { --on-error: #ffffff; } }
+:root[data-theme="light"] { --on-error: #ffffff; }

@@ -98,6 +98,15 @@
 <div id="drop" class="drop" hidden><div>Drop files to attach</div></div>
 
 <div id="dialog-scrim" class="dialog-scrim" hidden>
+  <div id="confirm-dialog" class="dialog confirm" role="alertdialog" aria-labelledby="confirm-title" aria-describedby="confirm-text" hidden>
+    <div id="confirm-icon" class="confirm-icon"></div>
+    <h2 id="confirm-title"></h2>
+    <p id="confirm-text" class="dialog-desc"></p>
+    <div class="dialog-actions">
+      <button id="confirm-cancel" class="text-btn" type="button">Cancel</button>
+      <button id="confirm-ok" class="text-btn primary" type="button"></button>
+    </div>
+  </div>
   <form id="args-dialog" class="dialog" role="dialog" aria-labelledby="args-title" hidden>
     <h2 id="args-title">Arguments</h2>
     <p id="args-desc" class="dialog-desc"></p>

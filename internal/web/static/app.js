@@ -1259,7 +1259,44 @@
     $("dialog-scrim").hidden = false;
     for (const d of $("dialog-scrim").children) d.hidden = d.id !== id;
   }
-  function closeDialog() { $("dialog-scrim").hidden = true; }
+  function closeDialog() {
+    $("dialog-scrim").hidden = true;
+    const c = pendingCancel;
+    pendingCancel = null;
+    if (c && !$("confirm-dialog").hidden) c();
+  }
+
+  // A Material confirmation dialog in place of the browser's confirm().
+  // Resolves true when confirmed.
+  function confirmDialog({ title, text, ok, icon, danger }) {
+    return new Promise((resolve) => {
+      $("confirm-title").textContent = title;
+      $("confirm-text").textContent = text;
+      $("confirm-icon").innerHTML = icon ? ICON[icon] : "";
+      $("confirm-icon").hidden = !icon;
+      const okBtn = $("confirm-ok");
+      okBtn.textContent = ok;
+      okBtn.classList.toggle("danger", !!danger);
+      $("confirm-dialog").classList.toggle("danger", !!danger);
+      const done = (v) => {
+        okBtn.onclick = $("confirm-cancel").onclick = null;
+        document.removeEventListener("keydown", onKey, true);
+        closeDialog();
+        resolve(v);
+      };
+      const onKey = (e) => {
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(false); }
+        else if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); done(true); }
+      };
+      okBtn.onclick = () => done(true);
+      $("confirm-cancel").onclick = () => done(false);
+      document.addEventListener("keydown", onKey, true);
+      pendingCancel = () => done(false);
+      showDialog("confirm-dialog");
+      $("confirm-cancel").focus();
+    });
+  }
+  let pendingCancel = null;
 
   let argsDone = null;
   function openArgsDialog(c) {
@@ -1449,7 +1486,12 @@
   function renameSession(ws, s) { rename(ws, s); }
 
   async function deleteSession(ws, s) {
-    if (!confirm(`Delete "${s.title || "this chat"}" and all its messages? This cannot be undone.`)) return;
+    const yes = await confirmDialog({
+      title: "Delete this chat?",
+      text: `"${s.title || "New chat"}" and all its messages will be deleted. This cannot be undone.`,
+      ok: "Delete", icon: "del", danger: true,
+    });
+    if (!yes) return;
     try {
       await api(`/api/ws/${ws}/sessions/${encodeURIComponent(s.id)}`, { method: "DELETE" });
       st.sessions[ws] = (st.sessions[ws] || []).filter((x) => x.id !== s.id);
@@ -1584,7 +1626,12 @@
     $("input").addEventListener("blur", () => setTimeout(closeSlash, 150));
     $("scrim").onclick = () => setDrawer(false);
     $("logout").onclick = async () => {
-      if (!confirm("Sign this device out?")) return;
+      const yes = await confirmDialog({
+        title: "Sign out?",
+        text: "This device will need a new login link (!mash in crush) to come back.",
+        ok: "Sign out",
+      });
+      if (!yes) return;
       try { await api("/api/logout", { method: "POST" }); } catch {}
       showLogin();
     };
