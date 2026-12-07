@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/nebuloss/mash/internal/crush"
 )
@@ -64,11 +65,20 @@ func (srv *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 		files  []saved
 		vision = map[int][]byte{}
 	)
+	// Whatever stops the send removes what it saved, folder included.
+	sent := false
 	cleanup := func() {
 		for _, f := range files {
 			_ = os.Remove(f.Path)
 		}
+		files = nil
+		_ = os.Remove(dir) // Only if empty.
 	}
+	defer func() {
+		if !sent {
+			cleanup()
+		}
+	}()
 	for {
 		part, err := mr.NextPart()
 		if errors.Is(err, io.EOF) {
@@ -151,6 +161,7 @@ func (srv *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 		crushError(w, err)
 		return
 	}
+	sent = true
 	if busy {
 		srv.queued.add(ws.ID, sid, p) // So "Send now" can send its files too.
 	}
@@ -326,9 +337,20 @@ func safeName(name string) string {
 		if len(ext) > 20 {
 			ext = ""
 		}
-		name = name[:120-len(ext)] + ext
+		name = cutUTF8(name, 120-len(ext)) + ext
 	}
 	return name
+}
+
+// cutUTF8 shortens s to at most n bytes without splitting a character.
+func cutUTF8(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 func uniquePath(p string) string {

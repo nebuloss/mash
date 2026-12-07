@@ -97,8 +97,18 @@ func allStats() []stat {
 	return out
 }
 
-// List returns the commands server runs in root or below it.
-func List(server int, root string) []Proc {
+// under reports whether path is dir or inside it.
+func under(path, dir string) bool {
+	if dir == "/" {
+		return strings.HasPrefix(path, "/")
+	}
+	return path == dir || strings.HasPrefix(path, dir+"/")
+}
+
+// List returns the commands server runs in root or below it, leaving out
+// those inside any of skip: the projects nested in root, whose commands
+// are theirs.
+func List(server int, root string, skip ...string) []Proc {
 	root = filepath.Clean(root)
 	stats := allStats()
 	boot := bootTime()
@@ -110,7 +120,7 @@ func List(server int, root string) []Proc {
 		}
 		dir := "/proc/" + strconv.Itoa(s.pid)
 		cwd, err := os.Readlink(dir + "/cwd")
-		if err != nil || (cwd != root && !strings.HasPrefix(cwd, root+"/")) {
+		if err != nil || !under(cwd, root) || inAny(cwd, root, skip) {
 			continue
 		}
 		raw, _ := os.ReadFile(dir + "/cmdline")
@@ -134,14 +144,25 @@ func List(server int, root string) []Proc {
 	return out
 }
 
+// inAny reports whether path is in one of dirs nested inside root.
+func inAny(path, root string, dirs []string) bool {
+	for _, d := range dirs {
+		d = filepath.Clean(d)
+		if d != root && under(d, root) && under(path, d) {
+			return true
+		}
+	}
+	return false
+}
+
 // ErrNotFound means the pid is not a command server runs in root.
 var ErrNotFound = errors.New("no such command")
 
 // Do suspends, resumes or stops the command led by pid, after checking it
 // is one server runs in root: a pid is only trusted when listed.
-func Do(server int, root string, pid int, a Action) error {
+func Do(server int, root string, skip []string, pid int, a Action) error {
 	var p *Proc
-	for _, x := range List(server, root) {
+	for _, x := range List(server, root, skip...) {
 		if x.PID == pid {
 			p = &x
 			break
@@ -162,7 +183,7 @@ func Do(server int, root string, pid int, a Action) error {
 		start := p.Start
 		go func() {
 			time.Sleep(3 * time.Second)
-			for _, x := range List(server, root) {
+			for _, x := range List(server, root, skip...) {
 				if x.PID == pid && x.Start == start {
 					_ = syscall.Kill(-pid, syscall.SIGKILL)
 				}

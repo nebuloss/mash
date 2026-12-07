@@ -16,7 +16,7 @@ var ErrNotFound = errors.New("no such command")
 func ServerPID(string) (int, error) { return 0, errUnsupported }
 
 // List returns the commands server runs in root or below it.
-func List(int, string) []Proc { return nil }
+func List(int, string, ...string) []Proc { return nil }
 
 // Do suspends, resumes or stops a command.
-func Do(int, string, int, Action) error { return errUnsupported }
+func Do(int, string, []string, int, Action) error { return errUnsupported }

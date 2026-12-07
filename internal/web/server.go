@@ -4,7 +4,6 @@ package web
 import (
 	"context"
 	"embed"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -47,18 +46,20 @@ type Server struct {
 	store     Store
 	logins    *Logins
 	queued    queueMemory
+	parts     *partCache
 	maxUpload int64
 	mux       *http.ServeMux
 }
 
 // New returns the HTTP handler.
 func New(c *crush.Client, h *hub.Hub, store Store, logins *Logins, maxUpload int64) *Server {
-	srv := &Server{crush: c, hub: h, store: store, logins: logins, maxUpload: maxUpload, mux: http.NewServeMux()}
+	srv := &Server{crush: c, hub: h, store: store, logins: logins, maxUpload: maxUpload, mux: http.NewServeMux(), parts: newPartCache(64 << 20)}
 	dist, _ := fs.Sub(distFS, "dist")
 	files := http.FileServerFS(dist)
 
 	srv.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok " + Version + "\n")) })
-	srv.mux.HandleFunc("GET /login", srv.handleLogin)
+	srv.mux.HandleFunc("GET /login", srv.handleLoginPage)
+	srv.mux.HandleFunc("POST /login", srv.handleLogin)
 	srv.mux.HandleFunc("POST /api/logout", srv.handleLogout)
 	srv.mux.HandleFunc("GET /api/me", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]bool{"logged_in": srv.authed(r) != ""})
@@ -134,12 +135,10 @@ func revalidate(h http.Handler) http.Handler {
 	})
 }
 
+// sseWriteTimeout bounds one write to a live stream.
+const sseWriteTimeout = 20 * time.Second
+
 func (srv *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
-	fl, ok := w.(http.Flusher)
-	if !ok {
-		httpError(w, http.StatusInternalServerError, "streaming unsupported")
-		return
-	}
 	h := w.Header()
 	h.Set("Content-Type", "text/event-stream")
 	h.Set("Cache-Control", "no-cache")
@@ -147,6 +146,17 @@ func (srv *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	sub := srv.hub.Subscribe()
 	defer srv.hub.Unsubscribe(sub)
 
+	// A device that drops off the network leaves its connection open for a
+	// long time; a write that cannot finish in time closes the stream, so
+	// the hub stops queueing events for it.
+	rc := http.NewResponseController(w)
+	send := func(b []byte) bool {
+		_ = rc.SetWriteDeadline(time.Now().Add(sseWriteTimeout))
+		if _, err := w.Write(b); err != nil {
+			return false
+		}
+		return rc.Flush() == nil
+	}
 	ping := time.NewTicker(25 * time.Second)
 	defer ping.Stop()
 	for {
@@ -156,18 +166,16 @@ func (srv *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		case <-ping.C:
 			// A data event, not an SSE comment: the page needs to see it to
 			// tell a quiet stream from a stalled one.
-			if _, err := w.Write([]byte("data: {\"kind\":\"ping\"}\n\n")); err != nil {
+			if !send([]byte("data: {\"kind\":\"ping\"}\n\n")) {
 				return
 			}
-			fl.Flush()
 		case b, ok := <-sub.C:
 			if !ok {
 				return // Dropped for falling behind; the page reconnects.
 			}
-			if _, err := w.Write(append(append([]byte("data: "), b...), '\n', '\n')); err != nil {
+			if !send(append(append([]byte("data: "), b...), '\n', '\n')) {
 				return
 			}
-			fl.Flush()
 		}
 	}
 }
@@ -250,47 +258,24 @@ func (srv *Server) handlePart(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, "bad part index")
 		return
 	}
-	ms, err := srv.crush.Messages(r.Context(), ws.ID, r.PathValue("sid"))
+	p, found, err := srv.parts.get(r.Context(), srv.crush, ws.ID, r.PathValue("sid"), r.PathValue("mid"), idx)
 	if err != nil {
 		crushError(w, err)
 		return
 	}
-	for _, raw := range ms {
-		var m struct {
-			ID    string `json:"id"`
-			Parts []struct {
-				Type string `json:"type"`
-				Data struct {
-					Path     string `json:"Path"`
-					MIMEType string `json:"MIMEType"`
-					Data     string `json:"Data"`
-				} `json:"data"`
-			} `json:"parts"`
-		}
-		if json.Unmarshal(raw, &m) != nil || m.ID != r.PathValue("mid") {
-			continue
-		}
-		if idx >= len(m.Parts) || m.Parts[idx].Type != "binary" {
-			break
-		}
-		p := m.Parts[idx].Data
-		b, err := base64.StdEncoding.DecodeString(p.Data)
-		if err != nil {
-			httpError(w, http.StatusInternalServerError, "bad attachment encoding")
-			return
-		}
-		ct := p.MIMEType
+	if found {
+		ct := p.mime
 		if mt, _, err := mime.ParseMediaType(ct); err != nil || !inlineSafe(mt) {
 			name := "attachment"
-			if p.Path != "" {
-				name = baseName(p.Path)
+			if p.path != "" {
+				name = baseName(p.path)
 			}
 			w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
 			ct = "application/octet-stream"
 		}
 		w.Header().Set("Content-Type", ct)
 		w.Header().Set("Cache-Control", "private, max-age=86400")
-		_, _ = w.Write(b)
+		_, _ = w.Write(p.data)
 		return
 	}
 	httpError(w, http.StatusNotFound, "no such attachment")

@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -146,7 +147,19 @@ func (srv *Server) setLoginCookie(w http.ResponseWriter, r *http.Request) error 
 }
 
 func isHTTPS(r *http.Request) bool {
-	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	return r.TLS != nil || (fromProxy(r) && strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"))
+}
+
+// fromProxy reports whether a request came through a reverse proxy on this
+// machine, the only one whose X-Forwarded headers mean anything: anyone
+// else could write them.
+func fromProxy(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // authed reports how a request is authenticated: "cookie", "token" or "".
@@ -199,8 +212,32 @@ func (srv *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// handleLoginPage answers a login link without using it up: chat apps
+// fetch a pasted link to preview it, which would spend the code before its
+// owner taps it. The page posts the code itself, with a script that
+// previewers do not run, and a button if scripts are off.
+func (srv *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
+	code := r.URL.Query().Get("code")
+	if len(code) != 24 || strings.Trim(code, "0123456789abcdef") != "" {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusUnauthorized)
+		fmt.Fprintf(w, loginFailedHTML, "invalid code")
+		return
+	}
+	nonce := make([]byte, 16)
+	_, _ = rand.Read(nonce)
+	n := hex.EncodeToString(nonce)
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Cache-Control", "no-store")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+n+"'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+	fmt.Fprintf(w, loginPageHTML, code, n)
+}
+
 func (srv *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
-	if err := srv.store.UseCode(r.URL.Query().Get("code")); err != nil {
+	r.Body = http.MaxBytesReader(w, r.Body, 1024)
+	if err := srv.store.UseCode(r.PostFormValue("code")); err != nil {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusUnauthorized)
 		fmt.Fprintf(w, loginFailedHTML, err.Error())
@@ -220,6 +257,12 @@ func (srv *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	w.WriteHeader(http.StatusNoContent)
 }
+
+const loginPageHTML = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>mash</title><meta name="robots" content="noindex"><body style="font:16px system-ui;background:#141218;color:#e8e3f0;display:grid;place-items:center;min-height:90vh;text-align:center">
+<form method="post" action="/login"><input type="hidden" name="code" value="%s"><h2>Signing in to mash…</h2>
+<button style="font:inherit;padding:.6em 1.4em;border-radius:99px;border:0;background:#d0bcff;color:#381e72">Sign in</button></form>
+<script nonce="%s">document.forms[0].submit()</script>`
 
 const loginFailedHTML = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>mash</title><body style="font:16px system-ui;background:#141218;color:#e8e3f0;display:grid;place-items:center;min-height:90vh;text-align:center">

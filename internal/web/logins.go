@@ -160,8 +160,11 @@ func (l *Logins) RemoveAll() (int, error) {
 }
 
 func clientIP(r *http.Request) string {
-	if f := r.Header.Get("X-Forwarded-For"); f != "" {
-		return strings.TrimSpace(strings.Split(f, ",")[0])
+	// The proxy appends the address it saw: the last entry, not the first,
+	// which the client may have written itself.
+	if f := r.Header.Get("X-Forwarded-For"); f != "" && fromProxy(r) {
+		parts := strings.Split(f, ",")
+		return strings.TrimSpace(parts[len(parts)-1])
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {

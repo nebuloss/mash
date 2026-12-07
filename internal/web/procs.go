@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/nebuloss/mash/internal/crush"
 	"github.com/nebuloss/mash/internal/procs"
 )
 
@@ -21,7 +22,7 @@ func (srv *Server) handleProcs(w http.ResponseWriter, r *http.Request) {
 	}
 	list := []procs.Proc{}
 	if pid, err := procs.ServerPID(srv.crush.Socket()); err == nil {
-		if l := procs.List(pid, ws.Path); l != nil {
+		if l := procs.List(pid, ws.Path, srv.nested(ws)...); l != nil {
 			list = l
 		}
 	}
@@ -56,7 +57,7 @@ func (srv *Server) handleProcAction(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadGateway, "crush is not running")
 		return
 	}
-	if err := procs.Do(server, ws.Path, pid, req.Action); err != nil {
+	if err := procs.Do(server, ws.Path, srv.nested(ws), pid, req.Action); err != nil {
 		if errors.Is(err, procs.ErrNotFound) {
 			httpError(w, http.StatusNotFound, "that command has already ended")
 			return
@@ -65,4 +66,16 @@ func (srv *Server) handleProcAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// nested lists the other open projects inside ws's folder: the commands
+// run there belong to them.
+func (srv *Server) nested(ws crush.Workspace) []string {
+	var out []string
+	for _, x := range srv.hub.Workspaces() {
+		if x.ID != ws.ID && x.Path != ws.Path {
+			out = append(out, x.Path)
+		}
+	}
+	return out
 }

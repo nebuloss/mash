@@ -42,10 +42,10 @@ func watchOnce(ctx context.Context, files []string, changed func()) error {
 	// closing it unblocks the read below.
 	f := os.NewFile(uintptr(fd), "inotify")
 	defer f.Close()
-	go func() {
-		<-ctx.Done()
-		f.Close()
-	}()
+	// Closes the file when ctx ends; gone when this attempt ends too, so
+	// retries do not pile up goroutines.
+	stop := context.AfterFunc(ctx, func() { f.Close() })
+	defer stop()
 
 	names := map[int32]map[string]bool{} // watch descriptor -> base names of interest
 	const mask = syscall.IN_CREATE | syscall.IN_DELETE | syscall.IN_MOVED_TO | syscall.IN_MOVED_FROM | syscall.IN_CLOSE_WRITE

@@ -187,10 +187,7 @@ func (srv *Server) handleRunCommand(w http.ResponseWriter, r *http.Request) {
 			httpError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		prompt = string(b)
-		for k, v := range req.Args {
-			prompt = strings.ReplaceAll(prompt, "$"+k, v)
-		}
+		prompt = fillArgs(string(b), req.Args)
 	case req.Kind == "mcp":
 		p, err := srv.crush.MCPPrompt(ctx, ws.ID, req.ClientID, req.ID, req.Args)
 		if err != nil {
@@ -400,4 +397,15 @@ func (srv *Server) handleSetSessionModel(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	srv.handleSessionModel(w, r)
+}
+
+// fillArgs puts each argument in place of its $NAME, in one pass: a value
+// containing $OTHER stays as written, and $A does not eat into $AB.
+func fillArgs(content string, args map[string]string) string {
+	return argPattern.ReplaceAllStringFunc(content, func(m string) string {
+		if v, ok := args[m[1:]]; ok {
+			return v
+		}
+		return m
+	})
 }

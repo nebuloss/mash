@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestSafeName(t *testing.T) {
@@ -257,5 +258,65 @@ func TestDeviceName(t *testing.T) {
 		if got := deviceName(ua); got != want {
 			t.Errorf("deviceName(%q) = %q, want %q", ua, got, want)
 		}
+	}
+}
+
+func TestFillArgs(t *testing.T) {
+	t.Parallel()
+	got := fillArgs("$A and $AB, $B, $C", map[string]string{"A": "x $B", "AB": "y", "B": "z"})
+	if want := "x $B and y, z, $C"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestSafeNameKeepsUTF8(t *testing.T) {
+	t.Parallel()
+	name := safeName(strings.Repeat("é", 100) + ".png")
+	if !utf8.ValidString(name) || !strings.HasSuffix(name, ".png") || len(name) > 120 {
+		t.Fatalf("bad name %q (%d bytes)", name, len(name))
+	}
+}
+
+func TestLoginLinkSurvivesPreview(t *testing.T) {
+	t.Parallel()
+	srv := testServer(t)
+	code, err := srv.store.NewCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A link previewer fetches the page: the code must still work after.
+	w := httptest.NewRecorder()
+	srv.handleLoginPage(w, httptest.NewRequest(http.MethodGet, "/login?code="+code, nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), code) || len(w.Result().Cookies()) != 0 {
+		t.Fatalf("page: %d, cookies %v", w.Code, w.Result().Cookies())
+	}
+	post := func() *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader("code="+code))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		srv.handleLogin(w, r)
+		return w
+	}
+	if w := post(); w.Code != http.StatusSeeOther || len(w.Result().Cookies()) != 1 {
+		t.Fatalf("post: %d", w.Code)
+	}
+	if w := post(); w.Code != http.StatusUnauthorized {
+		t.Fatalf("code used twice: %d", w.Code)
+	}
+}
+
+func TestForwardedHeadersOnlyFromLocalProxy(t *testing.T) {
+	t.Parallel()
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.RemoteAddr = "203.0.113.9:4000"
+	r.Header.Set("X-Forwarded-For", "10.9.9.9")
+	r.Header.Set("X-Forwarded-Proto", "https")
+	if clientIP(r) != "203.0.113.9" || isHTTPS(r) {
+		t.Fatal("trusted headers from a remote client")
+	}
+	r.RemoteAddr = "127.0.0.1:4000"
+	r.Header.Set("X-Forwarded-For", "6.6.6.6, 198.51.100.7")
+	if clientIP(r) != "198.51.100.7" || !isHTTPS(r) {
+		t.Fatalf("ignored the local proxy: %s", clientIP(r))
 	}
 }
