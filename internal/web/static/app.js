@@ -498,7 +498,17 @@
   function chatClick(e, ws, s) {
     if (dragJustEnded) { dragJustEnded = false; return; }
     const key = ws + "/" + s.id;
-    if (e.ctrlKey || e.metaKey || sel.mode) { toggleSel(key); renderSidebar(); return; }
+    if (e.ctrlKey || e.metaKey || sel.mode) {
+      // Starting a selection takes the chat you were on along, as file
+      // managers do: click A, Ctrl+click B selects both.
+      if (!sel.set.size && !sel.mode) {
+        const from = sel.anchor || (st.cur && !isChild(st.cur.sid) ? keyOf(st.cur.ws, st.cur.sid) : null);
+        if (from && from !== key && chatKeys().includes(from)) sel.set.add(from);
+      }
+      toggleSel(key);
+      renderSidebar();
+      return;
+    }
     if (e.shiftKey) { selectRange(sel.anchor || (st.cur && keyOf(st.cur.ws, st.cur.sid)), key, false); renderSidebar(); return; }
     if (sel.set.size) clearSel();
     sel.anchor = key;
