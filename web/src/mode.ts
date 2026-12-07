@@ -70,10 +70,7 @@ export class ModeSwitch {
 
   private openMenu(): void {
     const ws = this.app.store.cur?.ws;
-    if (!ws) return;
-    const r = this.app.ui.mode.getBoundingClientRect();
-    // Above the chip: the menu clamps itself into the window.
-    this.app.menu.open(r.left, r.top - 8 - 44 * 3, this.entries(ws));
+    if (ws) this.app.menu.toggleAbove(this.app.ui.mode, () => this.entries(ws));
   }
 
   /** Menu entries to pick a project's mode. */

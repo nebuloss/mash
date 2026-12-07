@@ -34,7 +34,10 @@ export class Attention {
     addEventListener('pointerdown', unlock, { once: true });
     addEventListener('keydown', unlock, { once: true });
     document.addEventListener('visibilitychange', () => this.update());
-    app.ui.sound.onclick = () => this.menu();
+    app.ui.sound.onclick = (e) => {
+      e.stopPropagation();
+      this.menu();
+    };
     this.renderButton();
   }
 
@@ -49,7 +52,10 @@ export class Attention {
 
   /** The alerts menu: sound, and notifications where the browser has them. */
   private menu(): void {
-    const r = this.app.ui.sound.getBoundingClientRect();
+    this.app.menu.toggleAbove(this.app.ui.sound, () => this.items());
+  }
+
+  private items(): MenuEntry[] {
     const items: MenuEntry[] = [{
       icon: this.sound ? 'checkBox' : 'selectIcon',
       label: 'Sound and vibration',
@@ -69,7 +75,7 @@ export class Attention {
     } else {
       items.push({ icon: 'alert', label: 'Notifications need HTTPS', run: () => undefined });
     }
-    this.app.menu.open(r.left, r.top - 8 - 44 * items.length, items);
+    return items;
   }
 
   /** Whether sounds play; on by default. */

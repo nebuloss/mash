@@ -27,7 +27,6 @@ export class Ui {
   readonly asks = byId('asks');
   readonly todos = byId('todos');
   readonly banner = byId('banner');
-  readonly newchat = byId<HTMLButtonElement>('newchat');
   readonly jump = byId<HTMLButtonElement>('jump');
   readonly jumpCount = byId('jump-count');
   readonly composer = byId<HTMLFormElement>('composer');

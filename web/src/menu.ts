@@ -98,7 +98,23 @@ export class ContextMenu {
     node.addEventListener('touchcancel', cancel, { passive: true });
   }
 
-  open(x: number, y: number, items: MenuEntry[]): void {
+  /**
+   * Opens a menu just above a button, or closes it if that button's menu
+   * is the one open: a second click on the button puts it away.
+   */
+  toggleAbove(anchor: HTMLElement, items: () => MenuEntry[]): void {
+    if (this.isOpen() && this.anchor === anchor) {
+      this.close(false);
+      return;
+    }
+    const r = anchor.getBoundingClientRect();
+    this.open(r.left, r.top, items(), r);
+    this.anchor = anchor;
+  }
+
+  private anchor: HTMLElement | null = null;
+
+  open(x: number, y: number, items: MenuEntry[], above?: DOMRect): void {
     this.close(false);
     this.opener = document.activeElement;
     const m = el('div', 'ctx-menu');
@@ -135,7 +151,9 @@ export class ContextMenu {
     document.body.append(m);
     const r = m.getBoundingClientRect();
     m.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 8)) + 'px';
-    m.style.top = Math.max(8, Math.min(y, innerHeight - r.height - 8)) + 'px';
+    // Above its button, never over it.
+    const top = above ? above.top - r.height - 6 : y;
+    m.style.top = Math.max(8, Math.min(top, innerHeight - r.height - 8)) + 'px';
     m.querySelector<HTMLElement>('.ctx-item')?.focus();
   }
 
@@ -147,6 +165,7 @@ export class ContextMenu {
 
   close(restore: boolean): void {
     const had = this.isOpen();
+    this.anchor = null;
     document.querySelectorAll('.ctx-menu').forEach((m) => m.remove());
     if (had && restore && this.opener instanceof HTMLElement && this.opener.isConnected) this.opener.focus();
     if (had) this.settle();

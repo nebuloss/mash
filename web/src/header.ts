@@ -17,10 +17,6 @@ export class Header {
     }, 30000);
     const ui = app.ui;
     ui.title.onclick = () => app.startRename();
-    ui.newchat.onclick = () => {
-      const ws = app.store.cur?.ws;
-      if (ws) void app.newSession(ws);
-    };
     ui.menu.onclick = () => ui.setDrawer(true);
     ui.back.onclick = () => {
       const s = app.store.current();
@@ -104,7 +100,6 @@ export class Header {
     this.app.modes.renderChip();
     const child = !!s?.parent_session_id;
     ui.back.hidden = !child;
-    ui.newchat.hidden = !store.cur;
     ui.menu.classList.toggle('gone', child);
     ui.subtitle.replaceChildren();
     if (child && store.cur) {
