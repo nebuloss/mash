@@ -666,7 +666,7 @@ body.drag-select, body.drag-select * { cursor: ns-resize !important; }
 .ask-head, .ask-actions { flex: none; }
 .ask > .ask-body { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
 @media (max-width: 600px) { .ask { max-height: 50dvh; } }
-.asks > * { max-width: 880px; margin: 8px auto 0; }
+.asks > * { width: 100%; max-width: 880px; box-sizing: border-box; margin: 8px auto 0; }
 .ask {
   background: var(--surface-container-high); border-radius: var(--shape-l); padding: 14px 16px 10px;
   box-shadow: inset 3px 0 0 var(--tertiary);
