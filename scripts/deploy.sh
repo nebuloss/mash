@@ -43,7 +43,7 @@ esac
 if [ "$release" = edge ] && [ "$WAIT" -gt 0 ]; then
   # shellcheck disable=SC1007  # clearing CDPATH for this one command, not assigning
   root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-  git -C "$root" fetch -q --tags origin main
+  git -C "$root" fetch -q --force --tags origin main
   want=$(git -C "$root" rev-parse origin/main)
   # The version CI stamps on it, as the Makefile computes it.
   expect=$(git -C "$root" describe --tags --always --exclude edge "$want")
