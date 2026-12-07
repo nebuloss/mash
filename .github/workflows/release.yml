@@ -1,0 +1,41 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - run: make check GO=go GOFMT=gofmt
+
+      # Static, cgo off, the page embedded: each file is all of mash.
+      - run: make dist GO=go VERSION="$GITHUB_REF_NAME"
+
+      - name: Smoke test the linux amd64 build
+        run: scripts/smoke.sh dist/mash-linux-amd64 "$GITHUB_REF_NAME"
+
+      - run: echo "$GITHUB_SHA" > dist/COMMIT
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

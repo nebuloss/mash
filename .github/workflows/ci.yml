@@ -1,0 +1,126 @@
+name: CI
+
+# Every push and pull request is checked and cross-built. A push to main also
+# refreshes the "edge" pre-release, which scripts/deploy.sh installs from:
+# main is deployable without tagging it.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      # Formatting, vet, Go tests and tsc over the page.
+      - run: make check GO=go GOFMT=gofmt
+
+      - name: Check go.mod is tidy
+        run: |
+          go mod tidy
+          git diff --exit-code go.mod go.sum || { echo "go.mod or go.sum is not tidy: run go mod tidy"; exit 1; }
+
+  build:
+    name: Build every platform
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # git describe needs the tags.
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      # cgo stays off everywhere: a dependency that quietly needs it breaks
+      # these targets without breaking a test.
+      - run: make dist GO=go
+
+      # Go embeds whatever internal/web/dist holds: an empty one would ship
+      # a binary without the page and nothing else would notice.
+      - name: Smoke test the linux amd64 build
+        run: scripts/smoke.sh dist/mash-linux-amd64 "$(git describe --tags --always --dirty --exclude edge)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mash-dist
+          path: dist/
+          retention-days: 7
+          if-no-files-found: error
+
+  shell:
+    name: Shell and unit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck scripts/*.sh
+      - name: Check the systemd unit
+        run: |
+          dir=$(mktemp -d)
+          sed 's|/usr/local/bin/mash|/bin/true|' deploy/mash.service > "$dir/mash.service"
+          systemd-analyze verify "$dir/mash.service"
+
+  edge:
+    name: Edge pre-release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [check, build, shell]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: edge
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: mash-dist
+          path: dist
+
+      # What the edge assets were built from, for scripts/deploy.sh to wait on.
+      - run: echo "$GITHUB_SHA" > dist/COMMIT
+
+      - name: Move the edge tag to this commit
+        run: |
+          git tag -f edge "$GITHUB_SHA"
+          git push -f origin refs/tags/edge
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: edge
+          name: Edge (main)
+          prerelease: true
+          make_latest: false
+          body: |
+            The latest commit on main that passed CI: ${{ github.sha }}.
+            Rebuilt on every push; for a fixed version, take a v* release.
+          files: dist/*

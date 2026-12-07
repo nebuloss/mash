@@ -38,7 +38,12 @@ the last one closes, so crush can still close projects and stop its server.
    path: crush runs `!` commands in its server, whose `PATH` is whatever the
    first crush started with, which may lack `~/.local/bin`.
 
+   Each [release](https://github.com/nebuloss/mash/releases) has a binary
+   for Linux (amd64, arm64, armv7) and macOS (amd64, arm64), with
+   `SHA256SUMS`; `edge` is the tip of `main`.
+
    ```sh
+   curl -fLo mash https://github.com/nebuloss/mash/releases/latest/download/mash-linux-amd64
    sudo install -m755 mash /usr/local/bin/mash
    install -Dm644 deploy/mash.service ~/.config/systemd/user/mash.service
    systemctl --user daemon-reload && systemctl --user enable --now mash
@@ -66,26 +71,33 @@ curl -H "Authorization: Bearer $TOKEN" -F text='build failed' -F file=@build.log
   http://<host>:8795/api/ws/<workspace>/sessions/<session>/send
 ```
 
-## Deploying
+## Releases and deploying
+
+GitHub Actions checks every push and pull request (`make check`, every
+platform built and smoke-tested, shellcheck). A push to `main` refreshes
+the `edge` pre-release; a `v*` tag makes a release.
 
 ```sh
-scripts/deploy.sh            # build HEAD on the build machine, install it
-scripts/deploy.sh v0.2.0     # a tag, or any pushed ref
+scripts/deploy.sh            # edge: main, once CI has built the pushed commit
+scripts/deploy.sh v0.3.0     # a tagged release
+scripts/deploy.sh latest     # the newest tagged release
 ```
 
-The commit must be pushed: it is built from the repository on the build
-host (`make check build`), streamed straight to the target, installed with
-the old binary kept, and the service restarted. If `/healthz` does not
-answer with the new version within 20 seconds, the old binary is put back.
-`BUILD_HOST`, `TARGET` and friends are listed at the top of the script.
+Nothing is built for a deploy: the target downloads the binary for its
+platform from the release, checks it against `SHA256SUMS`, installs it with
+the old one kept, and restarts the service. If `/healthz` does not answer
+with the new version within 20 seconds, the old binary is put back. For
+`edge`, the script first waits for CI to publish the commit at the tip of
+`origin/main`. `TARGET` and friends are listed at the top of the script.
+
+To cut a release: `git tag v0.3.0 && git push origin v0.3.0`.
 
 ## Building
 
 ```sh
-make check build   # dist/mash
+make check build   # dist/mash for this machine
+make dist          # every platform, with SHA256SUMS: what a release ships
 ```
 
-The page has no build step: plain HTML, CSS and JavaScript embedded in the
-binary, with [marked](https://github.com/markedjs/marked) and
-[DOMPurify](https://github.com/cure53/DOMPurify) vendored in
-`internal/web/static/vendor`.
+The page is TypeScript in `web/`, built by Vite and embedded in the binary
+from `internal/web/dist`; `make` runs `npm ci` when needed.
