@@ -108,8 +108,11 @@ export class MessageRenderer {
     for (const p of parts) {
       if (p.type === 'text' && p.data.text) {
         const b = el('div', 'bubble');
-        b.append(md.node(p.data.text));
+        const node = md.node(p.data.text);
+        b.append(node);
         wrap.append(b);
+        const pics = this.pictures(node, p.data.text);
+        if (pics) wrap.append(pics);
       } else if (p.type === 'shell_command') wrap.append(this.shell(p.data));
     }
     const meta = el('div', 'msg-meta');
