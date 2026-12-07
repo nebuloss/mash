@@ -8,23 +8,20 @@
 <meta name="color-scheme" content="dark light">
 <!-- mash has its own dark theme: ask Dark Reader and similar extensions not to repaint it. -->
 <meta name="darkreader-lock">
-<script src="/assets/theme.js?v={{V}}"></script>
+<script src="/theme.js"></script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>mash</title>
-<link rel="icon" href="/assets/icon.svg?v={{V}}" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/assets/icon.svg?v={{V}}">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon.svg">
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="stylesheet" href="/assets/style.css?v={{V}}">
-<script src="/assets/vendor/marked.umd.js?v={{V}}" defer></script>
-<script src="/assets/vendor/purify.min.js?v={{V}}" defer></script>
-<script src="/assets/app.js?v={{V}}" defer></script>
+<script type="module" src="/src/main.ts"></script>
 </head>
 <body>
 <div id="app" class="app">
   <aside id="sidebar" class="drawer" aria-label="Sessions">
     <div class="drawer-head">
-      <img class="logo" src="/assets/icon.svg?v={{V}}" alt="">
+      <img class="logo" src="/icon.svg" alt="">
       <span class="brand">mash</span>
       <span id="conn" class="conn" title="Connecting…"></span>
     </div>
@@ -138,7 +135,7 @@
 
 <div id="login" class="login" hidden>
   <div class="login-card">
-    <img class="logo big" src="/assets/icon.svg?v={{V}}" alt="">
+    <img class="logo big" src="/icon.svg" alt="">
     <h1>mash</h1>
     <p>This device is not signed in.</p>
     <p>In crush, type <code>!mash</code> (or run <code>mash</code> in a terminal on the machine), then scan the QR code or open the link it prints.</p>

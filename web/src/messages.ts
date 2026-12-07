@@ -1,0 +1,307 @@
+import { Clipboard } from './clipboard';
+import { el, parseJSON } from './dom';
+import { Fmt } from './format';
+import { ICON, iconNode } from './icons';
+import type { MashApp } from './app';
+import { Store, SUBAGENT_TOOLS } from './store';
+import type { Binary, Message, Reasoning, Report, ShellCommand, ToolCall, ToolResult } from './types';
+
+/** Image types shown inline; anything else is a download. */
+const INLINE_IMAGE = /^image\/(png|jpeg|gif|webp|avif|bmp)$/;
+
+/** MessageRenderer turns crush messages into the chat's elements. */
+export class MessageRenderer {
+  constructor(private readonly app: MashApp) {}
+
+  private get store(): Store {
+    return this.app.store;
+  }
+
+  /** A short description of what a tool call works on. */
+  static toolArg(name: string, input: string): string {
+    const a = parseJSON(input) || {};
+    const pick = (...ks: string[]): string => {
+      for (const k of ks) if (a[k]) return String(a[k]);
+      return '';
+    };
+    switch (name) {
+      case 'bash': return pick('command');
+      case 'view': case 'write': case 'edit': case 'multiedit': return pick('file_path', 'path');
+      case 'grep': return pick('pattern') + (a.path ? '  in ' + String(a.path) : '');
+      case 'glob': return pick('pattern');
+      case 'ls': return pick('path') || '.';
+      case 'fetch': case 'web_fetch': case 'download': case 'agentic_fetch': return pick('url', 'prompt');
+      case 'agent': case 'agent_dispatch': return pick('label', 'prompt').split('\n')[0] || '';
+      case 'agent_send': case 'agent_status': case 'agent_stop': return pick('label', 'message');
+      case 'todos': return Array.isArray(a.todos) ? a.todos.length + ' items' : '';
+      case 'job_output': case 'job_kill': return pick('shell_id', 'id');
+      default: {
+        const v = Object.values(a).find((x): x is string => typeof x === 'string');
+        return v ? v.split('\n')[0] || '' : '';
+      }
+    }
+  }
+
+  /** A tool's output as the user wants it: bash's own output, no cwd tag. */
+  static toolOutput(call: ToolCall | null, r: ToolResult): string {
+    let out = r.content || '';
+    if (call?.name === 'bash') {
+      const meta = parseJSON<{ output?: unknown }>(r.metadata);
+      if (meta && typeof meta.output === 'string') out = meta.output || out;
+      out = out.replace(/\n*<cwd>[^<]*<\/cwd>\s*$/, '');
+    }
+    return out;
+  }
+
+  private partURL(m: Message, i: number): string {
+    const cur = this.store.cur!;
+    return `/api/ws/${cur.ws}/sessions/${encodeURIComponent(cur.sid)}/messages/${m.id}/parts/${i}`;
+  }
+
+  render(m: Message): HTMLElement {
+    const wrap = el('div', 'msg ' + m.role);
+    wrap.dataset.id = m.id;
+    return m.role === 'user' ? this.user(m, wrap) : this.assistant(m, wrap);
+  }
+
+  private user(m: Message, wrap: HTMLElement): HTMLElement {
+    const parts = m.parts || [];
+    const md = this.app.md;
+    const atts = el('div', 'attachments');
+    parts.forEach((p, i) => {
+      if (p.type === 'binary') atts.append(this.attachment(p.data, this.partURL(m, i)));
+      if (p.type === 'image_url' && p.data.url) atts.append(this.image(p.data.url));
+    });
+    if (atts.childElementCount) wrap.append(atts);
+    // In a subagent's chat, the "user" is the main agent.
+    if (this.store.cur && Store.isChild(this.store.cur.sid)) {
+      const text = parts.map((p) => (p.type === 'text' ? p.data.text : '')).filter(Boolean).join('\n').trim();
+      const card = el('div', 'task-card');
+      const over = el('div', 'overline');
+      over.innerHTML = ICON.assignment;
+      over.append(document.createTextNode(this.store.ordered()[0]?.id === m.id ? 'Task from the main agent' : 'Message from the main agent'));
+      card.append(over, md.node(text));
+      wrap.className = 'msg task';
+      wrap.append(card);
+      return wrap;
+    }
+    // A subagent's report reaches the main agent as a message of its own.
+    const reports = parts.filter((p) => p.type === 'sub_agent_report');
+    if (reports.length) {
+      wrap.className = 'msg assistant';
+      for (const p of reports) if (p.type === 'sub_agent_report') wrap.append(this.report(p.data));
+      wrap.append(el('div', 'msg-meta', Fmt.time(m.created_at)));
+      return wrap;
+    }
+    for (const p of parts) {
+      if (p.type === 'text' && p.data.text) {
+        const b = el('div', 'bubble');
+        b.append(md.node(p.data.text));
+        wrap.append(b);
+      } else if (p.type === 'shell_command') wrap.append(this.shell(p.data));
+    }
+    const meta = el('div', 'msg-meta');
+    meta.append(document.createTextNode(Fmt.time(m.created_at)));
+    if (Store.text(m)) meta.append(Clipboard.button(() => Store.text(m), 'Copy message'));
+    wrap.append(meta);
+    return wrap;
+  }
+
+  /** Thinking, text, tool calls with their results, reports. */
+  private assistant(m: Message, wrap: HTMLElement): HTMLElement {
+    const parts = m.parts || [];
+    const streaming = Store.streaming(m);
+    let group: HTMLElement | null = null;
+    for (const [i, p] of parts.entries()) {
+      if (p.type !== 'tool_call') group = null;
+      switch (p.type) {
+        case 'reasoning':
+          if (p.data.thinking?.trim()) wrap.append(this.thinking(m, p.data));
+          break;
+        case 'text':
+          // Text still being written changes on every event: not worth caching.
+          if (p.data.text) wrap.append(this.app.md.node(p.data.text, 'md', !streaming));
+          break;
+        case 'tool_call':
+          if (!group) {
+            group = el('div', 'tool-group');
+            wrap.append(group);
+          }
+          group.append(SUBAGENT_TOOLS.has(p.data.name) ? this.subagent(m, p.data) : this.tool(p.data));
+          break;
+        case 'sub_agent_report':
+          wrap.append(this.report(p.data));
+          break;
+        case 'shell_command':
+          wrap.append(this.shell(p.data));
+          break;
+        case 'binary':
+          wrap.append(this.attachment(p.data, this.partURL(m, i)));
+          break;
+        case 'finish':
+          if (p.data.reason === 'error' || p.data.message) {
+            const n = el('div', 'notice error');
+            n.innerHTML = ICON.alert;
+            n.append(el('span', null, [p.data.message, p.data.details].filter(Boolean).join(': ') || 'The run failed.'));
+            wrap.append(n);
+          } else if (p.data.reason === 'canceled') wrap.append(el('div', 'notice info', 'Stopped.'));
+          break;
+        default:
+          break;
+      }
+    }
+    // Model and time once per turn: not after the steps that only call tools.
+    const fin = parts.find((p) => p.type === 'finish');
+    if (!wrap.childElementCount && fin) {
+      wrap.hidden = true; // An empty step.
+      return wrap;
+    }
+    if (fin && fin.type === 'finish' && fin.data.reason !== 'tool_use') {
+      const meta = el('div', 'msg-meta');
+      meta.append(document.createTextNode([m.model_name || m.model, Fmt.time(m.updated_at || m.created_at)].filter(Boolean).join(' · ')));
+      // The copy button copies the whole turn's text, not just this step.
+      if (this.store.turnText(m)) meta.append(Clipboard.button(() => this.store.turnText(m), 'Copy answer'));
+      wrap.append(meta);
+    }
+    return wrap;
+  }
+
+  /** A <details> whose open state survives re-renders. */
+  details(key: string, cls: string, summary: Node[], body: Node | null): HTMLDetailsElement {
+    const d = el('details', cls);
+    if (this.store.open.has(key)) d.open = true;
+    d.ontoggle = () => {
+      if (d.open) this.store.open.add(key);
+      else this.store.open.delete(key);
+    };
+    const s = el('summary');
+    s.append(...summary);
+    d.append(s);
+    if (body) d.append(body);
+    return d;
+  }
+
+  private thinking(m: Message, r: Reasoning): HTMLElement {
+    const secs = r.finished_at && r.started_at ? Math.max(1, Math.round((r.finished_at - r.started_at) / 1000)) : 0;
+    const label = r.finished_at ? `Thought${secs ? ` for ${secs}s` : ''}` : 'Thinking…';
+    return this.details('think:' + m.id, 'think', [iconNode('chevDown'), document.createTextNode(label)], el('div', 'think-body', r.thinking.trim()));
+  }
+
+  private tool(call: ToolCall): HTMLElement {
+    const r = this.store.results.get(call.id);
+    const node = this.details('tool:' + call.id, 'tool' + (r ? (r.is_error ? ' err' : ' ok') : ''), [], null);
+    node.dataset.call = call.id;
+    const sum = node.querySelector('summary')!;
+    const arg = el('span', 't-arg', MessageRenderer.toolArg(call.name, call.input));
+    arg.title = arg.textContent || '';
+    const state = el('span', 't-state');
+    if (!r) state.append(el('span', 'spinner'));
+    else state.innerHTML = r.is_error ? ICON.err : ICON.ok;
+    sum.append(iconNode('chevDown'), el('span', 't-name', call.name), arg, el('span', 't-ctl'), state);
+    this.app.procs.fill(node, call.id);
+
+    const body = el('div', 'tool-body');
+    const input = parseJSON(call.input);
+    const longInput = input && (input.content || input.new_string || input.prompt || input.command);
+    if (longInput && String(longInput).length > 80) {
+      const lab = el('div', 't-label', 'input');
+      lab.append(Clipboard.button(() => String(longInput), 'Copy input'));
+      body.append(lab, el('pre', null, String(longInput)));
+    }
+    if (r) {
+      if (r.data && r.mime_type?.startsWith('image/')) {
+        const img = el('img');
+        img.src = `data:${r.mime_type};base64,${r.data}`;
+        body.append(img);
+      }
+      const out = MessageRenderer.toolOutput(call, r);
+      if (out.trim()) {
+        const lab = el('div', 't-label', r.is_error ? 'error' : 'output');
+        lab.append(Clipboard.button(() => out, 'Copy output'));
+        body.append(lab, el('pre', null, out.length > 20000 ? out.slice(0, 20000) + '\n…' : out));
+      }
+    }
+    if (body.childElementCount) node.append(body);
+    return node;
+  }
+
+  /** A subagent this message started: its task, live state, and a way in. */
+  private subagent(m: Message, call: ToolCall): HTMLElement {
+    const sid = Store.childId(m, call);
+    const input = parseJSON<{ label?: string; model?: string; access?: string; prompt?: string }>(call.input) || {};
+    const box = el('div', 'sub');
+    box.dataset.child = sid;
+    box.tabIndex = 0;
+    box.setAttribute('role', 'button');
+    box.title = 'Watch this subagent';
+    const open = (): void => {
+      if (this.store.cur) this.app.select(this.store.cur.ws, sid);
+    };
+    box.onclick = open;
+    box.onkeydown = (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        open();
+      }
+    };
+    const head = el('div', 'sub-head');
+    const av = el('span', 'avatar');
+    av.innerHTML = ICON.bot;
+    const titles = el('div', 'sub-titles');
+    titles.append(
+      el('div', 'sub-name', input.label || 'Subagent'),
+      el('div', 'sub-model', [input.model || 'same model', input.access === 'write' ? 'can edit files' : 'read only'].join(' · ')),
+    );
+    head.append(av, titles, el('span', 'sub-chip'));
+    head.insertAdjacentHTML('beforeend', ICON.chevRight);
+    box.append(head);
+    if (input.prompt) box.append(el('div', 'sub-task', input.prompt));
+    box.append(el('div', 'sub-act'));
+    const bar = el('div', 'linear');
+    bar.append(el('div'));
+    box.append(bar);
+    this.app.subagents.fill(box);
+    return box;
+  }
+
+  private report(r: Report): HTMLElement {
+    const d = el('div', 'report' + (r.failed ? ' failed' : ''));
+    const head = el('div', 'r-head');
+    head.innerHTML = r.failed ? ICON.alert : ICON.botSm;
+    head.append(document.createTextNode(`${r.label || 'Subagent'} ${r.failed ? 'failed' : 'reported'}${r.model ? ' · ' + r.model : ''}`));
+    d.append(head, this.app.md.node(r.output || ''));
+    return d;
+  }
+
+  private shell(s: ShellCommand): HTMLElement {
+    const d = el('div', 'shell');
+    d.append(el('span', 'cmd', '$ ' + (s.command || '')), document.createTextNode('\n' + (s.output || '')));
+    if (s.exit_code) d.append(document.createTextNode(`\n[exit ${s.exit_code}]`));
+    return d;
+  }
+
+  private attachment(b: Binary, url: string): HTMLElement {
+    if (INLINE_IMAGE.test(b.mime)) return this.image(url);
+    const a = el('a', 'assist-chip');
+    a.href = url;
+    a.innerHTML = ICON.file;
+    a.append(el('span', null, `${Fmt.base(b.path) || 'file'} · ${Fmt.size(b.size || 0)}`));
+    return a;
+  }
+
+  private image(src: string): HTMLElement {
+    const img = el('img', 'att-img');
+    img.loading = 'lazy';
+    img.src = src;
+    img.alt = '';
+    img.onclick = () => this.lightbox(src);
+    return img;
+  }
+
+  private lightbox(src: string): void {
+    const lb = this.app.ui.lightbox.content.firstElementChild!.cloneNode(true) as HTMLElement;
+    lb.querySelector('img')!.src = src;
+    lb.onclick = () => lb.remove();
+    document.body.append(lb);
+  }
+}

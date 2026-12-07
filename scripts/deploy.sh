@@ -63,7 +63,7 @@ ssh "$BUILD_HOST" "set -e; . ~/.profile 2>/dev/null || true
   cd '$BUILD_DIR'
   git fetch -q --tags origin
   git checkout -q --detach '$commit'
-  git clean -qfdx
+  git clean -qfdx -e web/node_modules
   mkdir -p \"\$HOME/.cache/mash-gotmp\"
   export GOTMPDIR=\"\$HOME/.cache/mash-gotmp\"
   $BUILD_WRAP make $targets"

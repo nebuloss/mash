@@ -1,0 +1,118 @@
+// The shapes mash's API returns: crush's sessions and messages, passed
+// through, plus mash's own (commands, models, processes, snapshots).
+
+export interface Workspace {
+  id: string;
+  path: string;
+}
+
+export interface Session {
+  id: string;
+  title: string;
+  parent_session_id?: string;
+  is_busy?: boolean;
+  created_at: number;
+  updated_at: number;
+  prompt_tokens?: number;
+  completion_tokens?: number;
+}
+
+export interface TextPart { type: 'text'; data: { text: string } }
+export interface Reasoning { thinking: string; started_at?: number; finished_at?: number }
+export interface ReasoningPart { type: 'reasoning'; data: Reasoning }
+export interface ToolCall { id: string; name: string; input: string; finished?: boolean }
+export interface ToolCallPart { type: 'tool_call'; data: ToolCall }
+export interface ToolResult {
+  tool_call_id: string;
+  content?: string;
+  is_error?: boolean;
+  metadata?: string;
+  data?: string;
+  mime_type?: string;
+}
+export interface ToolResultPart { type: 'tool_result'; data: ToolResult }
+/** An attachment; mash replaces its bytes with where to fetch them. */
+export interface Binary { path: string; mime: string; size?: number }
+export interface BinaryPart { type: 'binary'; data: Binary }
+export interface Finish { reason: string; message?: string; details?: string }
+export interface FinishPart { type: 'finish'; data: Finish }
+export interface ShellCommand { command?: string; output?: string; exit_code?: number }
+export interface ShellCommandPart { type: 'shell_command'; data: ShellCommand }
+export interface Report { label?: string; failed?: boolean; model?: string; output?: string }
+export interface ReportPart { type: 'sub_agent_report'; data: Report }
+export interface ImageURLPart { type: 'image_url'; data: { url: string } }
+
+export type Part =
+  | TextPart | ReasoningPart | ToolCallPart | ToolResultPart | BinaryPart
+  | FinishPart | ShellCommandPart | ReportPart | ImageURLPart;
+
+export type Role = 'user' | 'assistant' | 'tool' | 'system';
+
+export interface Message {
+  id: string;
+  session_id: string;
+  role: Role;
+  parts?: Part[];
+  model?: string;
+  model_name?: string;
+  created_at: number;
+  updated_at?: number;
+}
+
+/** What the event stream sends first and whenever the projects change. */
+export interface Snapshot {
+  kind: 'snapshot';
+  running: boolean;
+  workspaces?: Workspace[];
+  /** Per project, what each crush terminal shows: client id -> session id. */
+  views?: Record<string, Record<string, string>>;
+}
+
+export interface LiveEvent {
+  kind: 'event';
+  ws: string;
+  type: string;
+  op?: string;
+  data?: (Session & Message & { session_id?: string }) | null;
+}
+
+export type CommandKind = 'builtin' | 'custom' | 'skill' | 'mcp';
+
+export interface CommandArg { id: string; title?: string; description?: string; required?: boolean }
+
+export interface Command {
+  kind: CommandKind;
+  id: string;
+  name: string;
+  description?: string;
+  client_id?: string;
+  args?: CommandArg[];
+}
+
+export interface Model {
+  id: string;
+  name: string;
+  context_window?: number;
+  efforts?: string[];
+  default_effort?: string;
+}
+
+export interface Provider { id: string; name: string; models: Model[] }
+
+export interface ChatModel {
+  provider: string;
+  model: string;
+  name?: string;
+  reasoning_effort?: string;
+}
+
+/** A command crush runs: a process group in the project. */
+export interface Proc {
+  pid: number;
+  argv: string[];
+  start: number;
+  suspended: boolean;
+  count: number;
+}
+
+export type ProcAction = 'suspend' | 'resume' | 'stop';

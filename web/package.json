@@ -1,0 +1,23 @@
+{
+  "name": "mash-web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "mash's web app: TypeScript classes compiled by Vite into internal/web/dist, which the Go binary embeds.",
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "//engines": "The page is compiled into the binary, so its output is part of the build. The lockfile pins the compilers; this pins the runtime they run on. Node 20 is the floor Vite 6 supports and what dev-build runs.",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "dependencies": {
+    "dompurify": "3.5.1",
+    "marked": "18.4.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3",
+    "vite": "^6.0.0"
+  }
+}

@@ -1,0 +1,181 @@
+import { Clipboard } from './clipboard';
+import { el } from './dom';
+import type { MashApp } from './app';
+import type { MenuEntry } from './menu';
+import { MessageRenderer } from './messages';
+import { Store } from './store';
+import { Toaster } from './toast';
+
+/**
+ * ChatView shows the open chat's messages. Live events re-render only the
+ * message that changed, batched per animation frame.
+ */
+export class ChatView {
+  readonly renderer: MessageRenderer;
+  private readonly dirty = new Set<string>();
+  private queued = false;
+
+  constructor(private readonly app: MashApp) {
+    this.renderer = new MessageRenderer(app);
+    const box = app.ui.messages;
+    // Copy buttons on code blocks.
+    box.addEventListener('click', (e) => {
+      const b = (e.target as Element).closest<HTMLElement>('.copy');
+      if (!b || !b.parentElement) return;
+      const code = b.parentElement.querySelector('code') || b.parentElement;
+      Clipboard.write(code.innerText.replace(/\nCopy$/, '')).then(
+        () => {
+          b.textContent = 'Copied';
+          setTimeout(() => (b.textContent = 'Copy'), 1200);
+        },
+        () => Toaster.show('Could not copy; select the text instead', true),
+      );
+    });
+    box.addEventListener('contextmenu', (e) => this.menu(e));
+  }
+
+  private get store(): Store {
+    return this.app.store;
+  }
+
+  clear(): void {
+    this.app.ui.messages.replaceChildren();
+  }
+
+  /** Re-renders a message soon; no id re-renders them all. */
+  schedule(id: string | null): void {
+    this.dirty.add(id ?? '*');
+    if (this.queued) return;
+    this.queued = true;
+    requestAnimationFrame(() => {
+      this.queued = false;
+      const ids = [...this.dirty];
+      this.dirty.clear();
+      if (ids.includes('*')) this.renderAll(false);
+      else ids.forEach((i) => this.renderOne(i));
+    });
+  }
+
+  nearBottom(): boolean {
+    const c = this.app.ui.chat;
+    return c.scrollHeight - c.scrollTop - c.clientHeight < 160;
+  }
+
+  toBottom(): void {
+    const c = this.app.ui.chat;
+    c.scrollTop = c.scrollHeight;
+  }
+
+  scroll(dir: number): void {
+    const c = this.app.ui.chat;
+    c.scrollBy({ top: dir * c.clientHeight * 0.85, behavior: 'smooth' });
+  }
+
+  renderAll(jump: boolean): void {
+    const stick = jump || this.nearBottom();
+    this.app.ui.messages.replaceChildren(...this.store.ordered().map((m) => this.renderer.render(m)));
+    this.renderTyping();
+    this.renderEmpty();
+    if (stick) this.toBottom();
+  }
+
+  private renderOne(id: string): void {
+    const m = this.store.msgs.get(id);
+    const box = this.app.ui.messages;
+    const old = box.querySelector(`[data-id="${CSS.escape(id)}"]`);
+    if (!m) {
+      old?.remove();
+      return;
+    }
+    if (m.role !== 'user' && m.role !== 'assistant') {
+      this.renderAll(false);
+      return;
+    }
+    const stick = this.nearBottom();
+    const node = this.renderer.render(m);
+    if (old) old.replaceWith(node);
+    else {
+      // Insert in time order; new messages almost always go last.
+      const after = this.store.ordered();
+      const next = after[after.findIndex((x) => x.id === id) + 1];
+      const nextNode = next ? box.querySelector(`[data-id="${CSS.escape(next.id)}"]`) : null;
+      box.insertBefore(node, nextNode || document.getElementById('typing'));
+    }
+    this.renderTyping();
+    this.renderEmpty();
+    if (stick) this.toBottom();
+  }
+
+  /** The dots while the agent works and has not started writing. */
+  renderTyping(): void {
+    let t = document.getElementById('typing');
+    const s = this.store.current();
+    const last = this.store.ordered().at(-1);
+    const show = s?.is_busy && !(last && last.role === 'assistant' && Store.streaming(last));
+    if (!show) {
+      t?.remove();
+      return;
+    }
+    if (!t) {
+      t = el('div', 'msg assistant');
+      t.id = 'typing';
+      t.innerHTML = '<div class="typing"><span></span><span></span><span></span></div>';
+    }
+    this.app.ui.messages.append(t);
+  }
+
+  renderEmpty(): void {
+    const e = this.app.ui.empty;
+    const store = this.store;
+    let html = '';
+    if (!store.running && !store.workspaces.length) {
+      html = `<img class="logo big" src="/icon.svg" alt="">
+        <h2>No crush is running</h2>
+        <p>Start <code>crush</code> in a project on the machine. Sessions show up here by themselves.</p>`;
+    } else if (!store.workspaces.length) {
+      html = '<h2>No project open</h2><p>Open crush in a project to see its sessions here.</p>';
+    } else if (!store.cur) {
+      html = '<h2>Pick a session</h2><p>Or start one with <b>+</b> next to a project.</p>';
+    } else if (!store.msgs.size) {
+      html = '<p>No messages yet. Say something, or attach a photo or a file.</p>';
+    }
+    e.innerHTML = html;
+    e.hidden = !html;
+  }
+
+  /** Right click in the chat: copy what is under the pointer. */
+  private menu(e: MouseEvent): void {
+    const target = e.target as Element;
+    const msgEl = target.closest<HTMLElement>('.msg');
+    if (!msgEl || target.closest('a, input, textarea')) return;
+    const m = this.store.msgs.get(msgEl.dataset.id || '');
+    const items: MenuEntry[] = [];
+    const selText = String(getSelection() || '').trim();
+    if (selText) items.push({ icon: 'copy', label: 'Copy selection', kbd: 'Ctrl+C', run: () => Clipboard.copy(selText) });
+    const pre = target.closest('pre');
+    if (pre) {
+      items.push({
+        icon: 'copy', label: 'Copy code',
+        run: () => Clipboard.copy((pre.querySelector('code') || pre).innerText.replace(/\nCopy$/, ''), 'Code copied'),
+      });
+    }
+    const tool = target.closest<HTMLElement>('.tool');
+    const callId = tool?.dataset.call;
+    if (callId) {
+      const r = this.store.results.get(callId);
+      const call = this.store.findCall(callId);
+      if (r?.content) items.push({ icon: 'copy', label: 'Copy output', run: () => Clipboard.copy(MessageRenderer.toolOutput(call, r), 'Output copied') });
+      if (call) {
+        const arg = MessageRenderer.toolArg(call.name, call.input);
+        if (arg) items.push({ icon: 'copy', label: call.name === 'bash' ? 'Copy command' : 'Copy argument', run: () => Clipboard.copy(arg) });
+      }
+    }
+    const img = target.closest('img');
+    if (img?.src) items.push({ icon: 'open', label: 'Open image', run: () => window.open(img.src, '_blank', 'noopener') });
+    const text = m && Store.text(m);
+    if (text) items.push({ icon: 'copy', label: 'Copy message', run: () => Clipboard.copy(text, 'Message copied') });
+    if (!items.length) return;
+    e.preventDefault();
+    this.app.menu.open(e.clientX, e.clientY, items);
+  }
+}

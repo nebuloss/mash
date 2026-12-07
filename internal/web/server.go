@@ -2,12 +2,9 @@
 package web
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
 	"embed"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -23,29 +20,20 @@ import (
 	"github.com/nebuloss/mash/internal/hub"
 )
 
-//go:embed static
-var staticFS embed.FS
+// The page is built from web/ by `make web` (Vite) into internal/web/dist,
+// which git holds empty: a binary built without it says so instead of
+// serving a blank page.
+//
+//go:embed all:dist
+var distFS embed.FS
 
-// assetVersion fingerprints the embedded page files. The page links them
-// with ?v=<fingerprint>, so a browser can cache them for good and still
-// never mixes a new page with old styles or scripts after an upgrade.
-var assetVersion, indexHTML = func() (string, []byte) {
-	h := sha256.New()
-	_ = fs.WalkDir(staticFS, "static", func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		b, err := staticFS.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		h.Write([]byte(p))
-		h.Write(b)
-		return nil
-	})
-	v := hex.EncodeToString(h.Sum(nil))[:12]
-	page, _ := staticFS.ReadFile("static/index.html")
-	return v, bytes.ReplaceAll(page, []byte("{{V}}"), []byte(v))
+// indexHTML is the built page, or a note that it was not built.
+var indexHTML = func() []byte {
+	page, err := distFS.ReadFile("dist/index.html")
+	if err != nil {
+		return []byte("<!doctype html><title>mash</title><p>This mash was built without its web page: run <code>make build</code>.</p>")
+	}
+	return page
 }()
 
 // Version is the running build, reported by /healthz so a deploy can tell
@@ -66,8 +54,8 @@ type Server struct {
 // New returns the HTTP handler.
 func New(c *crush.Client, h *hub.Hub, store Store, logins *Logins, maxUpload int64) *Server {
 	srv := &Server{crush: c, hub: h, store: store, logins: logins, maxUpload: maxUpload, mux: http.NewServeMux()}
-	static, _ := fs.Sub(staticFS, "static")
-	files := http.FileServerFS(static)
+	dist, _ := fs.Sub(distFS, "dist")
+	files := http.FileServerFS(dist)
 
 	srv.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok " + Version + "\n")) })
 	srv.mux.HandleFunc("GET /login", srv.handleLogin)
@@ -75,10 +63,16 @@ func New(c *crush.Client, h *hub.Hub, store Store, logins *Logins, maxUpload int
 	srv.mux.HandleFunc("GET /api/me", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]bool{"logged_in": srv.authed(r) != ""})
 	})
-	srv.mux.Handle("GET /assets/", http.StripPrefix("/assets/", assetCache(files)))
+	// Vite names the scripts and styles after their content, so they never
+	// change under a name and can be kept for good.
+	srv.mux.Handle("GET /assets/", immutable(files))
+	for _, name := range []string{"/icon.svg", "/theme.js"} {
+		srv.mux.Handle("GET "+name, revalidate(files))
+	}
 	srv.mux.HandleFunc("GET /manifest.webmanifest", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/manifest+json")
-		http.ServeFileFS(w, r, static, "manifest.webmanifest")
+		w.Header().Set("Cache-Control", "no-cache")
+		http.ServeFileFS(w, r, dist, "manifest.webmanifest")
 	})
 	srv.mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
@@ -124,15 +118,18 @@ func (srv *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	srv.mux.ServeHTTP(w, r)
 }
 
-// assetCache lets browsers keep fingerprinted files for good, and makes
-// them check anything else.
-func assetCache(h http.Handler) http.Handler {
+// immutable lets browsers keep content-named files for good.
+func immutable(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("v") == assetVersion {
-			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-		} else {
-			w.Header().Set("Cache-Control", "no-cache")
-		}
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		h.ServeHTTP(w, r)
+	})
+}
+
+// revalidate makes browsers check a file whose name does not change.
+func revalidate(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
 		h.ServeHTTP(w, r)
 	})
 }

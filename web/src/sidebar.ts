@@ -1,0 +1,547 @@
+import { Api } from './api';
+import { Clipboard } from './clipboard';
+import { button, el } from './dom';
+import { Fmt } from './format';
+import { ICON } from './icons';
+import type { MashApp } from './app';
+import type { MenuEntry } from './menu';
+import { Store } from './store';
+import { Toaster } from './toast';
+import type { Session, Workspace } from './types';
+import { Ui } from './ui';
+
+/** What a row of the tree shows, for the keyboard and the menus. */
+type TreeInfo =
+  | { kind: 'p'; w: Workspace; folded: boolean }
+  | { kind: 'c'; ws: string; s: Session; kids: number; open: boolean }
+  | { kind: 's'; ws: string; s: Session; parent: string };
+
+/**
+ * Sidebar is the drawer's tree: project > chats > subagents, with
+ * selection by click, drag and keyboard, and the rows' menus.
+ */
+export class Sidebar {
+  private readonly index = new Map<string, TreeInfo>();
+  /** A drag selection just ended: the click that follows must not open a chat. */
+  private dragJustEnded = false;
+
+  constructor(private readonly app: MashApp) {
+    app.ui.projects.addEventListener('keydown', (e) => this.onKey(e));
+    app.ui.seldelete.onclick = () => void this.deleteSelected();
+    app.ui.selclear.onclick = () => this.clearSelection();
+    // Keep the "5m ago" times fresh.
+    setInterval(() => {
+      if (app.store.workspaces.length) this.render();
+    }, 60000);
+  }
+
+  private get store(): Store {
+    return this.app.store;
+  }
+
+  render(): void {
+    const nav = this.app.ui.projects;
+    const store = this.store;
+    // Re-rendering replaces the rows: keep the keyboard focus on the same one.
+    const focused = (document.activeElement as Element | null)?.closest?.('#projects .tree-row') as HTMLElement | null;
+    const focusKey = focused?.dataset.key ?? null;
+    this.index.clear();
+    nav.replaceChildren();
+    for (const w of store.workspaces) {
+      const folded = store.folded.has(w.path);
+      const box = el('div', 'tree-project' + (folded ? ' folded' : ''));
+      const head = el('div', 'tree-row project-row state');
+      head.dataset.key = 'p:' + w.id;
+      head.tabIndex = -1;
+      head.setAttribute('role', 'treeitem');
+      head.setAttribute('aria-expanded', String(!folded));
+      this.index.set(head.dataset.key, { kind: 'p', w, folded });
+      head.innerHTML = ICON.caret + ICON.folder;
+      head.title = w.path;
+      head.onclick = () => this.toggleFold(w);
+      const add = button('icon-btn add');
+      add.title = 'New chat in ' + Fmt.base(w.path);
+      add.innerHTML = ICON.plus;
+      add.onclick = (e) => {
+        e.stopPropagation();
+        void this.app.newSession(w.id);
+      };
+      head.append(el('span', 'label', Fmt.base(w.path)), add);
+      this.app.menu.bind(head, () => this.projectMenu(w));
+      box.append(head);
+
+      if (!folded) box.append(this.group(w));
+      nav.append(box);
+    }
+    this.renderSelbar();
+    // One row takes Tab; arrows move from there.
+    const entry = nav.querySelector<HTMLElement>('.tree-row.active') || nav.querySelector<HTMLElement>('.tree-row');
+    if (entry) entry.tabIndex = 0;
+    if (focusKey) nav.querySelector<HTMLElement>(`.tree-row[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+  }
+
+  /** A project's chats, with the subagents of those unfolded. */
+  private group(w: Workspace): HTMLElement {
+    const store = this.store;
+    const group = el('div', 'tree-group');
+    const tops = (store.sessions[w.id] || []).filter((s) => !s.parent_session_id).sort((a, b) => b.updated_at - a.updated_at);
+    const viewed = Object.values(store.views[w.id] || {});
+    const limit = store.expanded.has(w.id) ? Infinity : 8;
+    let shown = 0;
+    for (const s of tops) {
+      const kids = store.kids(s.id);
+      const watching = store.isCur(w.id, s.id) || kids.some((k) => store.isCur(w.id, k.id));
+      const important = s.is_busy || viewed.includes(s.id) || watching || kids.some((k) => k.is_busy);
+      if (shown >= limit && !important) continue;
+      shown++;
+      const open = this.unfolded(s, kids, watching);
+      group.append(this.chatRow(w.id, s, viewed, kids, open));
+      this.index.set('c:' + s.id, { kind: 'c', ws: w.id, s, kids: kids.length, open });
+      for (const k of kids) this.index.set('s:' + k.id, { kind: 's', ws: w.id, s: k, parent: s.id });
+      if (open) {
+        const sub = el('div', 'tree-group');
+        for (const k of kids) sub.append(this.subRow(w.id, k));
+        group.append(sub);
+      }
+    }
+    if (tops.length > shown) {
+      const more = button('show-more', `Show ${tops.length - shown} more`);
+      more.onclick = () => {
+        store.expanded.add(w.id);
+        this.render();
+      };
+      group.append(more);
+    }
+    if (!tops.length) group.append(el('div', 'empty-note', 'No chats yet'));
+    return group;
+  }
+
+  /** Whether a chat shows its subagents: by hand, or while they matter. */
+  private unfolded(s: Session, kids: Session[], watching: boolean): boolean {
+    const store = this.store;
+    return !!(kids.length && !store.shutChats.has(s.id) && (watching || store.openChats.has(s.id) || kids.some((k) => k.is_busy)));
+  }
+
+  private setUnfolded(sid: string, open: boolean): void {
+    const store = this.store;
+    if (open) {
+      store.openChats.add(sid);
+      store.shutChats.delete(sid);
+    } else {
+      store.shutChats.add(sid);
+      store.openChats.delete(sid);
+    }
+    this.render();
+  }
+
+  private chatRow(ws: string, s: Session, viewed: string[], kids: Session[], open: boolean): HTMLElement {
+    const store = this.store;
+    const key = Store.key(ws, s.id);
+    const picked = this.app.sel.has(key);
+    const b = el('div', 'tree-row chat-row state' + (store.isCur(ws, s.id) ? ' active' : '') + (picked ? ' selected' : ''));
+    b.dataset.key = 'c:' + s.id;
+    b.dataset.sid = s.id;
+    b.setAttribute('aria-selected', String(picked));
+    b.tabIndex = -1;
+    b.setAttribute('role', 'treeitem');
+    if (kids.length) {
+      const t = button('twisty' + (open ? ' open' : ''));
+      t.title = open ? 'Hide subagents' : 'Show subagents';
+      t.innerHTML = ICON.caret;
+      t.onclick = (e) => {
+        e.stopPropagation();
+        this.setUnfolded(s.id, !open);
+      };
+      b.append(t);
+    } else b.append(el('span', 'twisty-space'));
+    b.insertAdjacentHTML('beforeend', picked ? ICON.checkBox : ICON.chat);
+    const label = el('span', 'label', s.title || 'New chat');
+    label.ondblclick = (e) => {
+      e.stopPropagation();
+      this.app.rename(ws, s);
+    };
+    b.append(label);
+    b.title = s.title || 'New chat';
+    this.app.menu.bind(b, () => this.chatMenu(ws, s));
+    if (kids.length) {
+      const c = el('span', 'count', String(kids.length));
+      c.title = kids.length + (kids.length > 1 ? ' subagents' : ' subagent');
+      b.append(c);
+    }
+    const dot = el('span', 'dot' + (s.is_busy ? ' busy' : store.unread.has(key) ? ' unread' : ''));
+    if (dot.className !== 'dot') b.append(dot);
+    if (viewed.includes(s.id)) {
+      const badge = el('span', 'badge', 'TUI');
+      badge.title = 'Open in a crush terminal';
+      b.append(badge);
+    }
+    b.append(el('span', 'meta', Fmt.ago(s.updated_at)));
+    b.onclick = (e) => this.click(e, ws, s);
+    b.addEventListener('mousedown', (e) => this.dragStart(e, ws, s));
+    return b;
+  }
+
+  private subRow(ws: string, k: Session): HTMLElement {
+    const picked = this.app.sel.has(Store.key(ws, k.id));
+    const b = el('div', 'tree-row sub-row state' + (this.store.isCur(ws, k.id) ? ' active' : '') + (picked ? ' selected' : ''));
+    b.dataset.key = 's:' + k.id;
+    b.dataset.sid = k.id;
+    b.tabIndex = -1;
+    b.setAttribute('role', 'treeitem');
+    b.setAttribute('aria-selected', String(picked));
+    b.insertAdjacentHTML('beforeend', picked ? ICON.checkBox : ICON.botSm);
+    const label = el('span', 'label', k.title || 'Subagent');
+    label.ondblclick = (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      this.app.rename(ws, k);
+    };
+    b.append(label);
+    b.title = k.title || 'Subagent';
+    this.app.menu.bind(b, () => this.subMenu(ws, k));
+    if (k.is_busy) b.append(el('span', 'spinner'));
+    b.onclick = (e) => this.click(e, ws, k);
+    b.addEventListener('mousedown', (e) => this.dragStart(e, ws, k));
+    return b;
+  }
+
+  // ---- Selecting chats -------------------------------------------------
+
+  /** The chats and subagents shown, in tree order, as "ws/sid". */
+  private chatKeys(): string[] {
+    const out: string[] = [];
+    for (const r of document.querySelectorAll<HTMLElement>('#projects .chat-row, #projects .sub-row')) {
+      const i = this.index.get(r.dataset.key || '');
+      if (i && i.kind !== 'p') out.push(Store.key(i.ws, i.s.id));
+    }
+    return out;
+  }
+
+  private curKey(): string | null {
+    const cur = this.store.cur;
+    return cur ? Store.key(cur.ws, cur.sid) : null;
+  }
+
+  private click(e: MouseEvent, ws: string, s: Session): void {
+    if (this.dragJustEnded) {
+      this.dragJustEnded = false;
+      return;
+    }
+    const sel = this.app.sel;
+    const key = Store.key(ws, s.id);
+    if (e.ctrlKey || e.metaKey || sel.mode) {
+      // Starting a selection takes the chat you were on along, as file
+      // managers do: click A, Ctrl+click B selects both.
+      if (!sel.size && !sel.mode) {
+        const from = sel.anchor || this.curKey();
+        if (from && from !== key && this.chatKeys().includes(from)) sel.set.add(from);
+      }
+      sel.toggle(key);
+      this.render();
+      return;
+    }
+    if (e.shiftKey) {
+      sel.range(this.chatKeys(), sel.anchor || this.curKey(), key, false);
+      this.render();
+      return;
+    }
+    if (sel.size) this.clearSelection();
+    sel.anchor = key;
+    this.app.select(ws, s.id);
+  }
+
+  /** Hold the button on a chat and drag over others to select them. */
+  private dragStart(e: MouseEvent, ws: string, s: Session): void {
+    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || (e.target as Element).closest('.twisty, input')) return;
+    const startKey = Store.key(ws, s.id);
+    const y0 = e.clientY;
+    let dragging = false;
+    const move = (ev: MouseEvent): void => {
+      if (!dragging && Math.abs(ev.clientY - y0) < 6) return;
+      if (!dragging) {
+        dragging = true;
+        document.body.classList.add('drag-select');
+      }
+      const row = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>('#projects .chat-row, #projects .sub-row');
+      const info = row && this.index.get(row.dataset.key || '');
+      if (!info || info.kind === 'p') return;
+      this.app.sel.range(this.chatKeys(), startKey, Store.key(info.ws, info.s.id), false);
+      this.app.sel.anchor = startKey;
+      this.render();
+    };
+    const up = (): void => {
+      removeEventListener('mousemove', move);
+      removeEventListener('mouseup', up);
+      document.body.classList.remove('drag-select');
+      if (dragging) this.dragJustEnded = true;
+    };
+    addEventListener('mousemove', move);
+    addEventListener('mouseup', up);
+  }
+
+  clearSelection(): boolean {
+    if (!this.app.sel.clear()) return false;
+    this.render();
+    return true;
+  }
+
+  private renderSelbar(): void {
+    const ui = this.app.ui;
+    const sel = this.app.sel;
+    // Drop chats that went away.
+    for (const k of [...sel.set]) {
+      const [ws = '', sid = ''] = k.split('/');
+      if (!this.store.sessionOf(ws, sid)) sel.set.delete(k);
+    }
+    ui.selbar.hidden = !sel.size && !sel.mode;
+    if (ui.selbar.hidden) return;
+    ui.selcount.textContent = sel.size ? `${sel.size} selected` : 'Tap chats to select';
+    ui.seldelete.disabled = !sel.size;
+  }
+
+  async deleteSelected(): Promise<void> {
+    const sel = this.app.sel;
+    const picked: { ws: string; s: Session }[] = [];
+    for (const k of sel.set) {
+      const [ws = '', sid = ''] = k.split('/');
+      const s = this.store.sessionOf(ws, sid);
+      if (s) picked.push({ ws, s });
+    }
+    if (!picked.length) return;
+    const kids = picked.filter((x) => x.s.parent_session_id).length;
+    const names = picked.slice(0, 4).map((x) => '“' + (x.s.title || 'New chat') + '”').join(', ') + (picked.length > 4 ? ` and ${picked.length - 4} more` : '');
+    const what = kids === picked.length ? 'subagent chat' : kids ? 'item' : 'chat';
+    const yes = await this.app.dialogs.confirm({
+      title: picked.length === 1 ? `Delete this ${what}?` : `Delete ${picked.length} ${what}s?`,
+      text: `${names} will be deleted with all their messages. This cannot be undone.`,
+      ok: picked.length === 1 ? 'Delete' : `Delete ${picked.length}`,
+      icon: 'del',
+      danger: true,
+    });
+    if (!yes) return;
+    let failed = 0;
+    for (const { ws, s } of picked) {
+      try {
+        await this.app.api.delete(Api.session(ws, s.id));
+        this.app.forget(ws, s.id);
+      } catch {
+        failed++;
+      }
+    }
+    sel.clear();
+    this.app.afterClose();
+    this.render();
+    Toaster.show(failed ? `${picked.length - failed} deleted, ${failed} failed` : `${picked.length} deleted`, !!failed);
+  }
+
+  toggleFold(w: Workspace): void {
+    const f = this.store.folded;
+    if (f.has(w.path)) f.delete(w.path);
+    else f.add(w.path);
+    this.store.saveFolded();
+    this.render();
+  }
+
+  // ---- Menus -----------------------------------------------------------
+
+  private selectToggle(key: string): MenuEntry {
+    const sel = this.app.sel;
+    return {
+      icon: 'selectIcon',
+      label: sel.has(key) ? 'Unselect' : 'Select',
+      kbd: 'Ctrl+click',
+      run: () => {
+        sel.toggle(key);
+        sel.mode = matchMedia('(hover: none)').matches && sel.size > 0;
+        this.render();
+      },
+    };
+  }
+
+  chatMenu(ws: string, s: Session): MenuEntry[] {
+    const key = Store.key(ws, s.id);
+    if (this.app.sel.size > 1 && this.app.sel.has(key)) return this.selectionMenu();
+    const app = this.app;
+    const items: MenuEntry[] = [
+      { icon: 'open', label: 'Open', kbd: 'Enter', run: () => app.select(ws, s.id) },
+      { icon: 'edit', label: 'Rename…', kbd: 'F2', run: () => app.rename(ws, s) },
+      {
+        icon: 'tune', label: 'Switch model…', kbd: 'Alt+M',
+        run: () => {
+          if (!app.store.isCur(ws, s.id)) app.select(ws, s.id);
+          setTimeout(() => void app.models.open(), 0);
+        },
+      },
+      {
+        icon: 'compress', label: 'Compact (summarize)',
+        run: () => app.api.post(Api.session(ws, s.id) + '/command', { kind: 'builtin', id: 'compact' })
+          .then(() => Toaster.show('Compacting…'), (e: Error) => Toaster.show(e.message, true)),
+      },
+    ];
+    if (app.stopper.running(ws, s.id).length) {
+      items.push({
+        icon: 'stop', label: app.store.busyTree(ws, s.id).length > 1 ? 'Stop the agent and its subagents' : 'Stop', kbd: 'Esc Esc',
+        run: () => void app.stopper.stopAll(ws, s.id),
+      });
+    }
+    items.push('-', this.selectToggle(key));
+    items.push({ icon: 'copy', label: 'Copy title', run: () => Clipboard.copy(s.title || '') });
+    items.push({ icon: 'del', label: 'Delete chat…', kbd: 'Del', danger: true, run: () => void app.deleteSession(ws, s) });
+    return items;
+  }
+
+  subMenu(ws: string, k: Session): MenuEntry[] {
+    const key = Store.key(ws, k.id);
+    if (this.app.sel.size > 1 && this.app.sel.has(key)) return this.selectionMenu();
+    const app = this.app;
+    const items: MenuEntry[] = [{ icon: 'open', label: 'Watch', kbd: 'Enter', run: () => app.select(ws, k.id) }];
+    if (app.store.busyTree(ws, k.id).length) items.push({ icon: 'stop', label: 'Stop this subagent', run: () => void app.stopper.stopAll(ws, k.id) });
+    items.push({ icon: 'edit', label: 'Rename…', kbd: 'F2', run: () => app.rename(ws, k) });
+    items.push('-', this.selectToggle(key));
+    items.push({ icon: 'copy', label: 'Copy title', run: () => Clipboard.copy(k.title || '') });
+    items.push({ icon: 'del', label: 'Delete subagent chat…', kbd: 'Del', danger: true, run: () => void app.deleteSession(ws, k) });
+    return items;
+  }
+
+  private selectionMenu(): MenuEntry[] {
+    return [
+      { icon: 'del', label: `Delete ${this.app.sel.size} selected…`, kbd: 'Del', danger: true, run: () => void this.deleteSelected() },
+      { icon: 'close', label: 'Clear selection', kbd: 'Esc', run: () => this.clearSelection() },
+    ];
+  }
+
+  private projectMenu(w: Workspace): MenuEntry[] {
+    const folded = this.store.folded.has(w.path);
+    return [
+      { icon: 'edit', label: 'New chat', kbd: 'Alt+N', run: () => void this.app.newSession(w.id) },
+      { icon: 'open', label: folded ? 'Unfold' : 'Fold', kbd: folded ? '→' : '←', run: () => this.toggleFold(w) },
+      '-',
+      { icon: 'copy', label: 'Copy path', run: () => Clipboard.copy(w.path) },
+    ];
+  }
+
+  private menuFor(info: TreeInfo): MenuEntry[] {
+    if (info.kind === 'p') return this.projectMenu(info.w);
+    if (info.kind === 'c') return this.chatMenu(info.ws, info.s);
+    return this.subMenu(info.ws, info.s);
+  }
+
+  // ---- Keyboard ----------------------------------------------------------
+
+  /** Moves to the previous or next chat of the tree, and opens it. */
+  step(dir: number): void {
+    const rows = [...document.querySelectorAll<HTMLElement>('#projects .chat-row, #projects .sub-row')];
+    if (!rows.length) return;
+    const cur = this.store.cur;
+    const curKey = cur && (Store.isChild(cur.sid) ? 's:' : 'c:') + cur.sid;
+    let i = rows.findIndex((r) => r.dataset.key === curKey);
+    i = i < 0 ? (dir > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, i + dir));
+    const info = this.index.get(rows[i]?.dataset.key || '');
+    if (info && info.kind !== 'p' && !this.store.isCur(info.ws, info.s.id)) this.app.select(info.ws, info.s.id, false);
+  }
+
+  /** Puts the keyboard in the tree. */
+  focus(): void {
+    if (Ui.narrow()) this.app.ui.setDrawer(true);
+    this.app.ui.app.classList.remove('sidebar-hidden');
+    (document.querySelector<HTMLElement>('#projects .tree-row.active') || document.querySelector<HTMLElement>('#projects .tree-row'))?.focus();
+  }
+
+  private onKey(e: KeyboardEvent): void {
+    const target = e.target as Element;
+    const row = target.closest<HTMLElement>('.tree-row');
+    if (!row || target.closest('input')) return;
+    const projects = this.app.ui.projects;
+    const rows = [...projects.querySelectorAll<HTMLElement>('.tree-row')];
+    const i = rows.indexOf(row);
+    const info = this.index.get(row.dataset.key || '');
+    if (!info) return;
+    const sel = this.app.sel;
+    const focus = (r: HTMLElement | null | undefined): void => {
+      if (!r) return;
+      r.focus();
+      r.scrollIntoView({ block: 'nearest' });
+    };
+    const byKey = (k: string): HTMLElement | null => projects.querySelector<HTMLElement>(`.tree-row[data-key="${CSS.escape(k)}"]`);
+    const chatKey = info.kind !== 'p' ? Store.key(info.ws, info.s.id) : null;
+    const done = (): void => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+
+    if (e.shiftKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      const step = e.key === 'ArrowDown' ? 1 : -1;
+      let j = i + step;
+      while (rows[j] && !rows[j]!.matches('.chat-row, .sub-row')) j += step;
+      const next = this.index.get(rows[j]?.dataset.key || '');
+      if (next && next.kind !== 'p') {
+        if (!sel.anchor && chatKey) sel.anchor = chatKey;
+        sel.range(this.chatKeys(), sel.anchor, Store.key(next.ws, next.s.id), false);
+        const k = rows[j]!.dataset.key || '';
+        this.render();
+        focus(byKey(k));
+      }
+      return done();
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key === 'a') {
+      const ws = info.kind === 'p' ? info.w.id : info.ws;
+      for (const s of this.store.sessions[ws] || []) if (!s.parent_session_id) sel.set.add(Store.key(ws, s.id));
+      for (const r of projects.querySelectorAll<HTMLElement>('.sub-row')) {
+        const i2 = this.index.get(r.dataset.key || '');
+        if (i2 && i2.kind === 's' && i2.ws === ws) sel.set.add(Store.key(ws, i2.s.id));
+      }
+      this.render();
+      return done();
+    }
+    switch (e.key) {
+      case 'ArrowDown': focus(rows[i + 1]); break;
+      case 'ArrowUp': focus(rows[i - 1]); break;
+      case 'Home': focus(rows[0]); break;
+      case 'End': focus(rows[rows.length - 1]); break;
+      case 'ArrowRight':
+        if (info.kind === 'p' && info.folded) this.toggleFold(info.w);
+        else if (info.kind === 'c' && info.kids && !info.open) this.setUnfolded(info.s.id, true);
+        else focus(rows[i + 1]);
+        break;
+      case 'ArrowLeft':
+        if (info.kind === 'p') {
+          if (!info.folded) this.toggleFold(info.w);
+        } else if (info.kind === 'c') {
+          if (info.open) this.setUnfolded(info.s.id, false);
+          else focus(byKey('p:' + info.ws));
+        } else focus(byKey('c:' + info.parent));
+        break;
+      case ' ':
+        if (chatKey) {
+          sel.toggle(chatKey);
+          this.render();
+        } else if (info.kind === 'p') this.toggleFold(info.w);
+        break;
+      case 'Enter':
+        if (info.kind === 'p') this.toggleFold(info.w);
+        else {
+          this.app.select(info.ws, info.s.id);
+          if (!Store.isChild(info.s.id)) this.app.ui.input.focus();
+        }
+        break;
+      case 'F2':
+        if (info.kind !== 'p') this.app.rename(info.ws, info.s);
+        break;
+      case 'Delete':
+      case 'Backspace':
+        if (sel.size && (!chatKey || sel.has(chatKey) || sel.size > 1)) void this.deleteSelected();
+        else if (info.kind !== 'p') void this.app.deleteSession(info.ws, info.s);
+        break;
+      case 'ContextMenu':
+        this.app.menu.at(row, this.menuFor(info));
+        break;
+      default:
+        if (e.key === 'F10' && e.shiftKey) {
+          this.app.menu.at(row, this.menuFor(info));
+          break;
+        }
+        return;
+    }
+    done();
+  }
+}
