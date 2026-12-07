@@ -16,7 +16,11 @@ interface Tab {
   path: string;
   /** Last shown, for closing the least used. */
   used: number;
+  /** Split, the half of the strip it is in. */
+  side?: Half;
 }
+
+type Half = 'left' | 'right';
 
 /** A tab's messages, kept to show it at once when it comes back. */
 interface Cached {
@@ -44,6 +48,8 @@ export class Tabs {
   private prev = '';
   /** The next chat opens in a new tab rather than the one shown. */
   private fresh = false;
+  /** Whether the strip was split when last drawn. */
+  private wasSplit = false;
 
   constructor(private readonly app: MashApp) {
     this.bindDropZones();
@@ -170,61 +176,161 @@ export class Tabs {
   close(sid: string, path = ''): void {
     const t = ProjectView.is(sid) ? this.find(sid, path) : this.tabs.find((x) => x.sid === sid);
     if (!t) return;
+    const app = this.app;
+    const k = Tabs.keyOf(t);
     const i = this.tabs.indexOf(t);
-    const cur = this.app.store.cur;
-    const shown = !!cur && cur.sid === sid && (!ProjectView.is(sid) || this.app.store.workspace(cur.ws)?.path === t.path);
+    const wasMain = k === this.mainKey();
+    const wasPane = k === this.paneKey();
+    const split = app.side.isOpen();
+    const half = this.half(t);
     this.tabs.splice(i, 1);
     this.cache.delete(sid);
-    const side = this.app.side.current();
-    if (side && side.sid === sid && (!ProjectView.is(sid) || this.app.store.workspace(side.ws)?.path === t.path)) this.app.side.close();
     this.save();
-    const beside = this.app.side.current();
-    if (shown && beside) {
-      // The view beside takes the whole width: picking a neighbour instead
-      // would trade it into the pane, the closed tab with it.
-      this.app.side.close();
-      this.app.select(beside.ws, beside.sid);
-    } else if (shown) {
-      // The neighbour takes its place, else the project's page.
+    if (split && wasPane) {
+      // The pane shows the next of its own tabs; with none left, it closes.
+      const next = this.recent(half);
+      if (next) this.showIn(next, 'pane');
+      else app.side.close();
+    } else if (split && wasMain) {
+      const next = this.recent(half);
+      const pane = app.side.current();
+      if (next) this.showIn(next, 'main');
+      else if (pane) {
+        // Its half is empty: the other half takes the whole width.
+        app.side.close();
+        app.select(pane.ws, pane.sid);
+      }
+    } else if (wasMain) {
+      // The neighbour takes its place, else the overview.
       const next = this.tabs[i] || this.tabs[i - 1];
       const ws = next && this.wsOf(next);
-      if (next && ws !== null && ws !== undefined) this.app.select(ws, next.sid);
-      else this.app.projects.openHome();
+      if (next && ws !== null && ws !== undefined) app.select(ws, next.sid);
+      else app.projects.openHome();
     }
     this.render();
   }
 
+  // ---- The two halves of a split ----------------------------------------------
+
+  private static keyOf(t: Tab): string {
+    return Tabs.key(t.sid, t.path);
+  }
+
+  private viewKey(v: { ws: string; sid: string } | null): string {
+    return v ? Tabs.key(v.sid, this.app.store.workspace(v.ws)?.path || '') : '';
+  }
+
+  /** The tab of the main view, and of the pane beside. */
+  private mainKey(): string {
+    return this.viewKey(this.app.store.cur);
+  }
+
+  private paneKey(): string {
+    return this.viewKey(this.app.side.current());
+  }
+
+  /** Where the main view is, and the pane. */
+  private mainHalf(): Half {
+    return this.app.ui.app.classList.contains('side-left') ? 'right' : 'left';
+  }
+
+  private paneHalf(): Half {
+    return this.mainHalf() === 'left' ? 'right' : 'left';
+  }
+
+  private half(t: Tab): Half {
+    return t.side ?? this.mainHalf();
+  }
+
+  /** The last used tab of a half, other than the one it shows. */
+  private recent(half: Half): Tab | undefined {
+    const shown = new Set([this.mainKey(), this.paneKey()]);
+    return this.tabs.filter((t) => this.half(t) === half && !shown.has(Tabs.keyOf(t))).sort((a, b) => b.used - a.used)[0];
+  }
+
+  /** Shows a tab in the main view or in the pane, nothing else moving. */
+  private showIn(t: Tab, where: 'main' | 'pane'): void {
+    const ws = this.wsOf(t);
+    if (ws === null || ws === undefined) return;
+    t.side = where === 'main' ? this.mainHalf() : this.paneHalf();
+    if (where === 'main') this.app.select(ws, t.sid);
+    else this.app.side.show(ws, t.sid);
+  }
+
   /**
-   * A tab dragged into the other half of the strip moves there alone:
-   * into the pane beside, or into the main view, closing the pane.
+   * Split, each view keeps its own tabs. When the split opens, every tab
+   * is the main view's but the pane's; the tab each view shows is in its
+   * half, whichever way it got there.
    */
-  private dropIn(half: 'main' | 'side', key: string): void {
+  private settle(): void {
+    if (this.app.side.swapping) return;
+    const split = this.app.side.isOpen();
+    if (split) {
+      const main = this.mainKey();
+      const pane = this.paneKey();
+      for (const t of this.tabs) {
+        const k = Tabs.keyOf(t);
+        if (k === pane) t.side = this.paneHalf();
+        else if (k === main || !this.wasSplit || !t.side) t.side = this.mainHalf();
+      }
+      this.save();
+    }
+    this.wasSplit = split;
+  }
+
+  /** A tab picked: shown in its own half; the pane's half takes the focus. */
+  private activate(t: Tab): void {
     const app = this.app;
-    const keyOf = (x: Tab): string => Tabs.key(x.sid, x.path);
-    const t = this.tabs.find((x) => keyOf(x) === key);
+    const k = Tabs.keyOf(t);
+    if (k === this.mainKey()) return;
+    if (k === this.paneKey()) return app.side.focus();
+    if (app.side.isOpen() && this.half(t) === this.paneHalf()) {
+      this.showIn(t, 'pane');
+      app.side.focus();
+      return;
+    }
+    this.showIn(t, 'main');
+  }
+
+  /** The pane is asked to give up its view to the main one: what it shows instead. */
+  paneNext(): { ws: string; sid: string } | null {
+    const t = this.recent(this.paneHalf());
     const ws = t ? this.wsOf(t) : null;
-    if (!t || ws === null || ws === undefined) return;
-    if (half === 'main') {
-      app.side.close();
-      app.select(ws, t.sid);
+    return t && ws !== null && ws !== undefined ? { ws, sid: t.sid } : null;
+  }
+
+  /**
+   * A tab dragged into a half moves there alone and shows there. The half
+   * it left shows its next tab, or, empty, closes.
+   */
+  private moveTo(t: Tab, to: Half): void {
+    const app = this.app;
+    const k = Tabs.keyOf(t);
+    const from = this.half(t);
+    const toMain = to === this.mainHalf();
+    if (from === to) return this.showIn(t, toMain ? 'main' : 'pane');
+    if (toMain) {
+      if (k === this.paneKey()) {
+        const next = this.recent(from);
+        if (next) this.showIn(next, 'pane');
+        else app.side.close();
+      }
+      this.showIn(t, 'main');
       return;
     }
-    const cur = app.store.cur;
-    const curKey = cur ? Tabs.key(cur.sid, app.store.workspace(cur.ws)?.path || '') : '';
-    if (key !== curKey) {
-      app.side.show(ws, t.sid);
-      return;
+    if (k === this.mainKey()) {
+      const next = this.recent(from);
+      if (!next) {
+        // Its half would be empty: one half left, showing it.
+        const pane = app.side.current();
+        app.side.close();
+        t.side = undefined;
+        if (pane) this.render();
+        return;
+      }
+      this.showIn(next, 'main');
     }
-    // The main view's own tab: the main view takes its last used neighbour
-    // in the main half, the pane's view only when there is none.
-    const sv = app.side.current();
-    const sideKey = sv ? Tabs.key(sv.sid, app.store.workspace(sv.ws)?.path || '') : '';
-    const next = this.tabs.filter((x) => keyOf(x) !== key && keyOf(x) !== sideKey).sort((a, b) => b.used - a.used)[0] ?? this.tabs.find((x) => keyOf(x) === sideKey);
-    const nws = next ? this.wsOf(next) : null;
-    if (!next || nws === null || nws === undefined) return;
-    app.side.close();
-    app.select(nws, next.sid);
-    app.side.show(ws, t.sid);
+    this.showIn(t, 'pane');
   }
 
   /** The drop zones over the chat area take a dragged tab. */
@@ -248,31 +354,32 @@ export class Tabs {
   }
 
   /**
-   * Shows a tab's view on one side, the other side keeping the main view,
-   * or, for the main view itself, the pane's or the last used other tab.
+   * A tab dropped on a half of the chat area shows there. Unsplit, the
+   * view it leaves goes to the other half.
    */
   tile(key: string, left: boolean): void {
     const app = this.app;
-    const t = this.tabs.find((x) => Tabs.key(x.sid, x.path) === key);
-    const ws = t ? this.wsOf(t) : null;
-    if (!t || ws === null) return;
-    const cur = app.store.cur;
-    const curKey = cur ? Tabs.key(cur.sid, app.store.workspace(cur.ws)?.path || '') : '';
+    const t = this.tabs.find((x) => Tabs.keyOf(x) === key);
+    if (!t || this.wsOf(t) === null) return;
+    const to: Half = left ? 'left' : 'right';
+    if (app.side.isOpen()) {
+      this.moveTo(t, to);
+      this.render();
+      return;
+    }
+    const curKey = this.mainKey();
+    // The pane goes on the side the tab is not shown on.
     if (key !== curKey) {
-      app.side.show(ws, t.sid);
       app.side.setLeft(left);
+      this.showIn(t, 'pane');
     } else {
-      // The main view moves to that side: something else goes opposite.
-      if (!app.side.isOpen()) {
-        const other = this.tabs.filter((x) => Tabs.key(x.sid, x.path) !== curKey).sort((a, b) => b.used - a.used)[0];
-        const ows = other ? this.wsOf(other) : null;
-        if (!other || ows === null) {
-          app.toast('Open another tab first, to show it beside');
-          return;
-        }
-        app.side.show(ows, other.sid);
+      const other = this.tabs.filter((x) => Tabs.keyOf(x) !== curKey).sort((a, b) => b.used - a.used)[0];
+      if (!other || this.wsOf(other) === null) {
+        app.toast('Open another tab first, to show it beside');
+        return;
       }
       app.side.setLeft(!left);
+      this.showIn(other, 'pane');
     }
     this.render();
   }
@@ -289,8 +396,7 @@ export class Tabs {
   /** Alt+1…9 and Alt+[ / Alt+]: by position, or the one beside. */
   go(n: number): void {
     const t = this.tabs[n < 0 ? this.tabs.length - 1 : n];
-    const ws = t ? this.wsOf(t) : null;
-    if (t && ws !== null) this.app.select(ws, t.sid);
+    if (t && this.wsOf(t) !== null) this.activate(t);
   }
 
   step(dir: number): void {
@@ -360,6 +466,8 @@ export class Tabs {
     const app = this.app;
     const bar = app.ui.tabs;
     this.prune();
+    this.settle();
+    const split = app.side.isOpen();
     const cur = app.store.cur;
     const curKey = cur ? Tabs.key(cur.sid, app.store.workspace(cur.ws)?.path || '') : '';
     const sv = app.side.current();
@@ -407,9 +515,7 @@ export class Tabs {
       };
       tab.append(x);
       tab.onclick = () => {
-        if (ws === null || active) return;
-        if (k === sideKey) app.side.focus();
-        else app.select(ws, t.sid);
+        if (ws !== null && !active) this.activate(t);
       };
       tab.onauxclick = (e) => {
         if (e.button === 1) {
@@ -435,10 +541,14 @@ export class Tabs {
         const d = this.dragged;
         this.dragged = null;
         app.ui.dropzones.hidden = true;
-        if (!d || d === k) return this.render();
-        // Within one half of the strip it reorders; across, it moves there.
-        if ((d === sideKey) === (k === sideKey)) this.move(d, k);
-        else this.dropIn(k === sideKey ? 'side' : 'main', d);
+        const dt = this.tabs.find((x) => Tabs.keyOf(x) === d);
+        if (!d || d === k || !dt) return this.render();
+        // Within one half it reorders; into the other, it moves there.
+        if (!split || this.half(dt) === this.half(t)) this.move(d, k);
+        else {
+          this.moveTo(dt, this.half(t));
+          this.render();
+        }
       };
       tab.ondragend = () => {
         this.dragged = null;
@@ -454,51 +564,46 @@ export class Tabs {
     all.setAttribute('aria-label', 'Close all tabs');
     all.innerHTML = ICON.closeAll;
     all.onclick = () => this.closeAll();
-    // Split, the strip is split too: the view beside has its tab above it.
-    const mainGroup = el('div', 'tab-group tg-main');
-    const list = el('div', 'tab-list');
-    list.append(...nodes.filter((n) => !n.classList.contains('beside')));
-    mainGroup.append(list);
-    const besideTab = nodes.find((n) => n.classList.contains('beside'));
-    if (besideTab && sv) {
-      const sideGroup = el('div', 'tab-group tg-side');
-      const sideList = el('div', 'tab-list');
-      sideList.append(besideTab);
-      sideGroup.append(sideList);
-      // A tab dropped there replaces the view beside.
-      sideGroup.ondragover = (e) => {
-        if (this.dragged && this.dragged !== sideKey) {
-          e.preventDefault();
-          sideGroup.classList.add('over');
-        }
-      };
-      sideGroup.ondragleave = () => sideGroup.classList.remove('over');
-      sideGroup.ondrop = (e) => {
-        e.preventDefault();
-        sideGroup.classList.remove('over');
-        const k = this.dragged;
-        this.dragged = null;
-        app.ui.dropzones.hidden = true;
-        if (k && k !== sideKey) this.dropIn('side', k);
-        else this.render();
-      };
-      mainGroup.ondragover = (e) => {
-        if (this.dragged === sideKey) e.preventDefault();
-      };
-      mainGroup.ondrop = (e) => {
-        e.preventDefault();
-        const k = this.dragged;
-        this.dragged = null;
-        app.ui.dropzones.hidden = true;
-        if (k === sideKey) this.dropIn('main', k);
-        else this.render();
-      };
-      // The close-all button ends the strip, on whichever side that is.
-      (app.ui.app.classList.contains('side-left') ? mainGroup : sideGroup).append(all);
-      bar.replaceChildren(mainGroup, sideGroup);
+    // Split, the strip is split too: each view has its tabs above it.
+    if (!split) {
+      const group = el('div', 'tab-group tg-main');
+      const list = el('div', 'tab-list');
+      list.append(...nodes);
+      group.append(list, all);
+      bar.replaceChildren(group);
     } else {
-      mainGroup.append(all);
-      bar.replaceChildren(mainGroup);
+      const groups = (['left', 'right'] as Half[]).map((h) => {
+        const group = el('div', 'tab-group ' + (h === this.mainHalf() ? 'tg-main' : 'tg-side'));
+        const list = el('div', 'tab-list');
+        list.append(...nodes.filter((_, i) => this.half(this.tabs[i]!) === h));
+        group.append(list);
+        // Dropped on the empty part of a half, a tab moves to its end.
+        group.ondragover = (e) => {
+          const dt = this.tabs.find((x) => Tabs.keyOf(x) === this.dragged);
+          if (dt && this.half(dt) !== h) {
+            e.preventDefault();
+            group.classList.add('over');
+          }
+        };
+        group.ondragleave = () => group.classList.remove('over');
+        group.ondrop = (e) => {
+          e.preventDefault();
+          group.classList.remove('over');
+          const dt = this.tabs.find((x) => Tabs.keyOf(x) === this.dragged);
+          this.dragged = null;
+          app.ui.dropzones.hidden = true;
+          if (dt && this.half(dt) !== h) {
+            // To the end of its new half.
+            this.tabs.splice(this.tabs.indexOf(dt), 1);
+            this.tabs.push(dt);
+            this.moveTo(dt, h);
+          }
+          this.render();
+        };
+        return group;
+      });
+      groups[1]!.append(all);
+      bar.replaceChildren(...groups);
     }
     bar.querySelectorAll('.tab.active, .tab.beside').forEach((t) => t.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
   }

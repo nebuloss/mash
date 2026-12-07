@@ -117,20 +117,30 @@ export class SidePane {
     const main = this.app.store.cur;
     // The main view moves here, on the other side.
     this.app.ui.app.classList.toggle('side-left');
-    this.view = null;
-    this.app.select(v.ws, v.sid, false);
-    if (main && !(main.ws === v.ws && main.sid === v.sid)) this.show(main.ws, main.sid);
-    else this.close();
+    this.swapping = true;
+    try {
+      this.view = null;
+      this.app.select(v.ws, v.sid, false);
+      if (main && !(main.ws === v.ws && main.sid === v.sid)) this.show(main.ws, main.sid);
+      else this.close();
+    } finally {
+      this.swapping = false;
+    }
+    this.app.tabs.render();
   }
 
+  /** The two views are trading places: the split is not closing. */
+  swapping = false;
+
   /**
-   * The main view is about to show a view: if the pane has it, they trade,
-   * so one view is never on both sides.
+   * The main view is about to show the pane's view: the pane shows the
+   * next of its own tabs instead, or closes, so one view is never on both
+   * sides and no other tab moves.
    */
   taking(ws: string, sid: string): void {
     if (!this.shows(ws, sid)) return;
-    const main = this.app.store.cur;
-    if (main) queueMicrotask(() => this.show(main.ws, main.sid));
+    const next = this.app.tabs.paneNext();
+    if (next) this.show(next.ws, next.sid);
     else this.close();
   }
 
