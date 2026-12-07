@@ -31,7 +31,7 @@ const (
 	settle = 8 * time.Second
 	// recheck is how often mash looks again at a workspace nobody was in:
 	// a terminal may have picked a session since.
-	recheck  = 10 * time.Second
+	recheck   = 10 * time.Second
 	subBuffer = 512
 )
 
