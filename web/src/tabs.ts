@@ -178,7 +178,13 @@ export class Tabs {
     const side = this.app.side.current();
     if (side && side.sid === sid && (!ProjectView.is(sid) || this.app.store.workspace(side.ws)?.path === t.path)) this.app.side.close();
     this.save();
-    if (shown) {
+    const beside = this.app.side.current();
+    if (shown && beside) {
+      // The view beside takes the whole width: picking a neighbour instead
+      // would trade it into the pane, the closed tab with it.
+      this.app.side.close();
+      this.app.select(beside.ws, beside.sid);
+    } else if (shown) {
       // The neighbour takes its place, else the project's page.
       const next = this.tabs[i] || this.tabs[i - 1];
       const ws = next && this.wsOf(next);

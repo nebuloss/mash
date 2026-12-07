@@ -983,7 +983,8 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .tabs { align-items: flex-end; }
 .tab-list { flex: 1; min-width: 0; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
 .tab-list::-webkit-scrollbar { display: none; }
-.tabs-close-all { flex: none; margin: 0 0 4px 6px; }
+.tabs-close-all.icon-btn { flex: none; width: 28px; height: 28px; margin: 0 0 3px 6px; }
+.tabs-close-all svg { width: 18px; height: 18px; }
 
 /* Dropping a tab on a half of the chat area tiles it there. */
 .panes { position: relative; }
