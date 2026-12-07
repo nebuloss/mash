@@ -1045,3 +1045,55 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .viewer-prev { left: 8px; }
 .viewer-next { right: 8px; }
 @media (max-width: 600px) { .viewer-stage { padding: 0 0 16px; } .viewer-prev, .viewer-next { display: none; } }
+
+/* ---- Zones -------------------------------------------------------------------
+   Each part of the page has its own tone, from the darkest frame to the
+   lightest content: the sidebar and the tab strip frame it, the top bar
+   sits above the chat with a line and a soft shadow, and the chat is the
+   brightest surface, so what is read stands out. */
+:root {
+  --z-side: #1a1820; --z-tabs: #17151c; --z-bar: #1e1b24; --z-chat: #121016;
+  --z-line: #2f2b36; --z-field: #221f29; --z-field-line: #3a3542;
+  --z-shadow: 0 1px 0 var(--z-line), 0 6px 16px -6px rgba(0, 0, 0, .55);
+  --z-tint: color-mix(in srgb, var(--primary) 7%, var(--z-bar));
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --z-side: #f1ebf6; --z-tabs: #e9e2f0; --z-bar: #f7f2fb; --z-chat: #fefcff;
+    --z-line: #e0d8e8; --z-field: #ffffff; --z-field-line: #dcd3e6;
+    --z-shadow: 0 1px 0 var(--z-line), 0 6px 16px -8px rgba(60, 30, 110, .18);
+  }
+}
+:root[data-theme="light"] {
+  --z-side: #f1ebf6; --z-tabs: #e9e2f0; --z-bar: #f7f2fb; --z-chat: #fefcff;
+  --z-line: #e0d8e8; --z-field: #ffffff; --z-field-line: #dcd3e6;
+  --z-shadow: 0 1px 0 var(--z-line), 0 6px 16px -8px rgba(60, 30, 110, .18);
+}
+
+body { background: var(--z-side); }
+.drawer { background: var(--z-side); border-right: 1px solid var(--z-line); }
+.drawer-foot { border-top-color: var(--z-line); }
+
+.main, .chat, .asks, .composer { background: var(--z-chat); }
+
+/* The top bar, and the to-do list that unfolds from it: one tinted block,
+   its shadow under whichever is last. */
+.appbar, .chat-scrolled .appbar { position: relative; z-index: 4; background: linear-gradient(180deg, var(--z-tint), var(--z-bar)); }
+.todos { z-index: 3; background: var(--z-bar); }
+.appbar:not(:has(+ .todos:not([hidden]))), .todos:not([hidden]) { box-shadow: var(--z-shadow); }
+
+/* The tab strip frames the views; the shown tab takes the top bar's tone,
+   one piece with its page. */
+.tabs { background: var(--z-tabs); border-bottom: 1px solid var(--z-line); }
+.tab:hover { background: color-mix(in srgb, var(--on-surface) 6%, transparent); }
+.tab.active, .tab-group.tg-side .tab.beside { background: var(--z-tint); box-shadow: 0 1px 0 var(--z-tint), inset 0 0 0 1px var(--z-line); clip-path: inset(-1px -1px -2px -1px); }
+.tab-group.tg-side { border-color: var(--z-line); }
+
+/* The field to write in: raised from the chat by a fine outline. */
+.field { background: var(--z-field); box-shadow: inset 0 0 0 1px var(--z-field-line); transition: box-shadow .15s; }
+.field:focus-within { background: var(--z-field); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--primary) 70%, var(--z-field-line)), 0 0 0 4px color-mix(in srgb, var(--primary) 12%, transparent); }
+
+/* Split: the second view the same way, and the divider a line. */
+.side-pane { background: var(--z-chat); }
+.side-head { background: linear-gradient(180deg, var(--z-tint), var(--z-bar)); box-shadow: var(--z-shadow); position: relative; z-index: 2; }
+.splitter { background: var(--z-line); }
