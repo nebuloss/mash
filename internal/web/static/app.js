@@ -460,7 +460,10 @@
       b.append(t);
     } else b.append(el("span", "twisty-space"));
     b.insertAdjacentHTML("beforeend", ICON.chat);
-    b.append(el("span", "label", s.title || "New chat"));
+    b.dataset.sid = s.id;
+    const label = el("span", "label", s.title || "New chat");
+    label.ondblclick = (e) => { e.stopPropagation(); rename(ws, s); };
+    b.append(label);
     b.title = s.title || "New chat";
     onMenu(b, () => chatMenu(ws, s));
     if (kids.length) {
@@ -482,10 +485,15 @@
   }
 
   function subRow(ws, k) {
-    const b = el("button", "tree-row sub-row state" + (isCur(ws, k.id) ? " active" : ""));
-    b.type = "button";
+    const b = el("div", "tree-row sub-row state" + (isCur(ws, k.id) ? " active" : ""));
+    b.tabIndex = 0;
+    b.setAttribute("role", "button");
+    b.onkeydown = (e) => { if (e.key === "Enter") select(ws, k.id); };
     b.insertAdjacentHTML("beforeend", ICON.botSm);
-    b.append(el("span", "label", k.title || "Subagent"));
+    b.dataset.sid = k.id;
+    const label = el("span", "label", k.title || "Subagent");
+    label.ondblclick = (e) => { e.stopPropagation(); e.preventDefault(); rename(ws, k); };
+    b.append(label);
     b.title = k.title || "Subagent";
     onMenu(b, () => subMenu(ws, k));
     if (k.is_busy) b.append(el("span", "spinner"));
@@ -499,9 +507,8 @@
     const w = st.cur && st.workspaces.find((x) => x.id === st.cur.ws);
     const title = $("title");
     title.textContent = s ? s.title || "New Session" : "mash";
-    title.classList.toggle("editable", !!(s && !s.parent_session_id));
-    title.title = s ? (s.title || "New chat") + (s.parent_session_id ? "" : " (click to rename)") : "";
-    $("rename").hidden = !(s && !s.parent_session_id);
+    title.classList.toggle("editable", !!s);
+    title.title = s ? (s.title || "New chat") + " (click or F2 to rename)" : "";
     renderModelChip();
     const sub = $("subtitle");
     sub.replaceChildren();
@@ -1196,7 +1203,7 @@
     updateSend();
     if (c.kind === "builtin") {
       if (c.id === "new") return newSession(st.cur.ws);
-      if (c.id === "model") return openModelDialog();
+      if (c.id === "model") return setTimeout(openModelDialog, 0);
       if (c.id === "rename") return startRename();
       return runCommand(c, {});
     }
@@ -1304,9 +1311,10 @@
     if (show) $("model-name").textContent = modelLabel(st.model);
   }
 
-  let modelPick = null;
   async function openModelDialog() {
     if (!st.cur || isChild(st.cur.sid)) return;
+    const pop = $("model-pop");
+    if (!pop.hidden) return closeModelPop();
     const ws = st.cur.ws;
     let list;
     try {
@@ -1315,63 +1323,54 @@
       st.models[ws] = { at: Date.now(), list };
     } catch (e) { return toast("Could not list models: " + e.message, true); }
     const cur = st.model || {};
-    modelPick = { provider: cur.provider, model: cur.model, effort: cur.reasoning_effort || "" };
-    const box = $("model-list");
-    box.replaceChildren();
+    pop.replaceChildren();
     for (const p of list) {
-      box.append(el("div", "model-provider", p.name));
+      if (list.length > 1) pop.append(el("div", "pop-group", p.name));
       for (const m of p.models) {
-        const row = el("button", "model-row");
-        row.type = "button";
-        row.dataset.key = p.id + "/" + m.id;
-        row.append(el("span", "radio"));
-        const t = el("div");
-        t.append(el("div", "m-name", m.name), el("div", "m-meta", [m.id !== m.name ? m.id : "", m.context_window ? tokens(m.context_window) + " context" : ""].filter(Boolean).join(" · ")));
-        row.append(t);
-        row.onclick = () => {
-          modelPick = { provider: p.id, model: m.id, effort: m.efforts && m.efforts.includes(modelPick.effort) ? modelPick.effort : (m.default_effort || "") };
-          paintModels(list);
-        };
-        box.append(row);
+        const on = cur.provider === p.id && cur.model === m.id;
+        const row = el("div", "pop-row" + (on ? " sel" : ""));
+        const name = el("button", "pop-name");
+        name.type = "button";
+        name.append(el("span", "pop-check"), el("span", "pop-label", m.name.split(" · ")[0]));
+        name.title = `${m.name}${m.context_window ? " · " + tokens(m.context_window) + " context" : ""}`;
+        name.onclick = () => applyModel(p.id, m.id, on ? cur.reasoning_effort : (m.default_effort || ""));
+        row.append(name);
+        if (m.efforts && m.efforts.length) {
+          const pills = el("div", "pills");
+          for (const e of m.efforts) {
+            const b = el("button", "pill" + (on && cur.reasoning_effort === e ? " sel" : ""), e);
+            b.type = "button";
+            b.title = `${m.name.split(" · ")[0]}, ${e} effort`;
+            b.onclick = () => applyModel(p.id, m.id, e);
+            pills.append(b);
+          }
+          row.append(pills);
+        }
+        pop.append(row);
       }
     }
-    paintModels(list);
-    showDialog("model-dialog");
+    pop.hidden = false;
+    $("model").classList.add("open");
   }
 
-  function paintModels(list) {
-    document.querySelectorAll(".model-row").forEach((r) => r.classList.toggle("sel", r.dataset.key === modelPick.provider + "/" + modelPick.model));
-    const p = list.find((x) => x.id === modelPick.provider);
-    const m = p && p.models.find((x) => x.id === modelPick.model);
-    const efforts = (m && m.efforts) || [];
-    $("effort-box").hidden = !efforts.length;
-    const seg = $("effort");
-    seg.replaceChildren();
-    for (const e of efforts) {
-      const b = el("button", e === modelPick.effort ? "sel" : "", e);
-      b.type = "button";
-      b.onclick = () => { modelPick.effort = e; paintModels(list); };
-      seg.append(b);
-    }
-    $("model-apply").disabled = !m;
+  function closeModelPop() {
+    $("model-pop").hidden = true;
+    $("model").classList.remove("open");
   }
 
-  async function applyModel() {
-    if (!st.cur || !modelPick || !modelPick.model) return;
+  async function applyModel(provider, model, effort) {
+    if (!st.cur) return;
     const { ws, sid } = st.cur;
-    $("model-apply").disabled = true;
+    closeModelPop();
     try {
       st.model = await api(`/api/ws/${ws}/sessions/${encodeURIComponent(sid)}/model`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ provider: modelPick.provider, model: modelPick.model, reasoning_effort: modelPick.effort }),
+        body: JSON.stringify({ provider, model, reasoning_effort: effort }),
       });
       renderModelChip();
-      closeDialog();
-      toast("This chat now runs on " + modelLabel(st.model));
     } catch (e) {
       toast("Could not switch: " + e.message, true);
-      $("model-apply").disabled = false;
     }
   }
 
@@ -1413,7 +1412,7 @@
     const items = [
       { icon: "open", label: "Open", run: () => select(ws, s.id) },
       { icon: "edit", label: "Rename…", run: () => renameSession(ws, s) },
-      { icon: "tune", label: "Switch model…", run: () => { select(ws, s.id); openModelDialog(); } },
+      { icon: "tune", label: "Switch model…", run: () => { if (!isCur(ws, s.id)) select(ws, s.id); setTimeout(openModelDialog, 0); } },
       { icon: "compress", label: "Compact (summarize)", run: () => api(`/api/ws/${ws}/sessions/${encodeURIComponent(s.id)}/command`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "builtin", id: "compact" }) }).then(() => toast("Compacting…"), (e) => toast(e.message, true)) },
     ];
     if (s.is_busy) items.push({ icon: "stop", label: "Stop the agent", run: () => stopSession(ws, s.id) });
@@ -1447,18 +1446,7 @@
     } catch (e) { toast("Could not stop: " + e.message, true); }
   }
 
-  function renameSession(ws, s) {
-    askFields("Rename", "", [{ id: "title", label: "Title", value: s.title || "", required: true }], async (v) => {
-      try {
-        const saved = await api(`/api/ws/${ws}/sessions/${encodeURIComponent(s.id)}`, {
-          method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: v.title }),
-        });
-        if (isChild(s.id)) st.children.set(s.id, { ...s, ...saved }); else upsertSession(ws, saved);
-        renderSidebar();
-        renderHeader();
-      } catch (e) { toast("Could not rename: " + e.message, true); }
-    });
-  }
+  function renameSession(ws, s) { rename(ws, s); }
 
   async function deleteSession(ws, s) {
     if (!confirm(`Delete "${s.title || "this chat"}" and all its messages? This cannot be undone.`)) return;
@@ -1477,40 +1465,75 @@
     );
   }
 
-  // ---- Drawer, login, wiring ------------------------------------------
-  function startRename() {
-    const s = curSession();
-    if (!s || s.parent_session_id) return;
-    const title = $("title");
-    const input = $("title-edit");
-    input.value = s.title || "";
-    title.hidden = true;
-    input.hidden = false;
-    input.focus();
-    input.select();
+  // ---- Theme ----------------------------------------------------------
+  function applyTheme(t) {
+    const root = document.documentElement;
+    if (t === "light" || t === "dark") root.dataset.theme = t; else delete root.dataset.theme;
+    try { t === "light" || t === "dark" ? localStorage.setItem("theme", t) : localStorage.removeItem("theme"); } catch {}
+    document.querySelectorAll("#theme button").forEach((b) => b.classList.toggle("sel", b.dataset.theme === (t || "auto")));
+    // The browser's own bars follow the page.
+    const dark = t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+    document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
+      if (t === "light" || t === "dark") { m.removeAttribute("media"); m.content = dark ? "#141218" : "#fef7ff"; }
+    });
   }
 
-  async function finishRename(save) {
-    const input = $("title-edit");
-    if (input.hidden) return;
-    input.hidden = true;
-    $("title").hidden = false;
-    const s = curSession();
-    const title = input.value.trim();
-    if (!save || !s || !title || title === s.title) return;
-    const { ws, sid } = st.cur;
+  // ---- Drawer, login, wiring ------------------------------------------
+  // Renaming happens in place: the name becomes a field where it is, in the
+  // top bar or in the tree. Enter or leaving the field saves; Esc cancels.
+  function inlineEdit(label, value, save) {
+    if (label.dataset.editing) return;
+    label.dataset.editing = "1";
+    const input = el("input", "inline-edit");
+    input.value = value;
+    input.maxLength = 200;
+    label.hidden = true;
+    label.after(input);
+    input.focus();
+    input.select();
+    let done = false;
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      const v = input.value.trim();
+      input.remove();
+      label.hidden = false;
+      delete label.dataset.editing;
+      if (ok && v && v !== value) save(v);
+    };
+    input.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") { e.preventDefault(); finish(true); }
+      else if (e.key === "Escape") { e.preventDefault(); finish(false); }
+    });
+    input.addEventListener("blur", () => finish(true));
+    input.addEventListener("click", (e) => e.stopPropagation());
+  }
+
+  async function saveTitle(ws, sid, title) {
     try {
       const saved = await api(`/api/ws/${ws}/sessions/${encodeURIComponent(sid)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title }),
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title }),
       });
-      upsertSession(ws, saved);
+      if (isChild(sid)) st.children.set(sid, { ...st.children.get(sid), ...saved }); else upsertSession(ws, saved);
       renderSidebar();
       renderHeader();
-    } catch (e) {
-      toast("Could not rename: " + e.message, true);
-    }
+    } catch (e) { toast("Could not rename: " + e.message, true); }
+  }
+
+  // Rename a chat or subagent: in the tree if its row is shown, else in the
+  // top bar when it is the open one.
+  function rename(ws, s) {
+    const row = document.querySelector(`.tree-row[data-sid="${CSS.escape(s.id)}"] .label`);
+    if (row) return inlineEdit(row, s.title || "", (v) => saveTitle(ws, s.id, v));
+    if (isCur(ws, s.id)) startRename();
+  }
+
+  function startRename() {
+    const s = curSession();
+    if (!s) return;
+    const { ws, sid } = st.cur;
+    inlineEdit($("title"), s.title || "", (v) => saveTitle(ws, sid, v));
   }
 
   function setDrawer(open) {
@@ -1532,10 +1555,14 @@
       if (s && s.parent_session_id) select(st.cur.ws, s.parent_session_id);
     };
     $("title").onclick = startRename;
-    $("rename").onclick = startRename;
-    $("model").onclick = openModelDialog;
-    $("model-cancel").onclick = closeDialog;
-    $("model-apply").onclick = applyModel;
+    let saved = "auto";
+    try { saved = localStorage.getItem("theme") || "auto"; } catch {}
+    applyTheme(saved);
+    $("theme").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-theme]");
+      if (b) applyTheme(b.dataset.theme);
+    });
+    $("model").onclick = (e) => { e.stopPropagation(); openModelDialog(); };
     $("args-cancel").onclick = closeDialog;
     $("args-dialog").addEventListener("submit", (e) => {
       e.preventDefault();
@@ -1545,15 +1572,16 @@
       if (argsDone) argsDone(vals);
     });
     $("dialog-scrim").addEventListener("click", (e) => { if (e.target === $("dialog-scrim")) closeDialog(); });
-    addEventListener("keydown", (e) => { if (e.key === "Escape") { closeMenu(); if (!$("dialog-scrim").hidden) closeDialog(); } });
-    addEventListener("click", (e) => { if (!e.target.closest(".ctx-menu")) closeMenu(); });
+    addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { closeMenu(); closeModelPop(); if (!$("dialog-scrim").hidden) closeDialog(); }
+      if (e.key === "F2" && st.cur && !e.target.closest("input, textarea")) { e.preventDefault(); startRename(); }
+    });
+    addEventListener("click", (e) => {
+      if (!e.target.closest(".ctx-menu")) closeMenu();
+      if (!e.target.closest("#model-pop, #model")) closeModelPop();
+    });
     addEventListener("scroll", closeMenu, true);
     $("input").addEventListener("blur", () => setTimeout(closeSlash, 150));
-    $("title-edit").addEventListener("keydown", (e) => {
-      if (e.key === "Enter") { e.preventDefault(); finishRename(true); }
-      else if (e.key === "Escape") { e.preventDefault(); finishRename(false); }
-    });
-    $("title-edit").addEventListener("blur", () => finishRename(true));
     $("scrim").onclick = () => setDrawer(false);
     $("logout").onclick = async () => {
       if (!confirm("Sign this device out?")) return;
