@@ -230,22 +230,28 @@ export class SidePane {
   private resizer(): void {
     const grip = this.app.ui.splitter;
     grip.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
       e.preventDefault();
-      grip.setPointerCapture(e.pointerId);
       const panes = this.app.ui.panes.getBoundingClientRect();
+      document.body.classList.add('resizing');
       const move = (ev: PointerEvent): void => {
         let frac = (ev.clientX - panes.left) / panes.width;
         if (!this.app.ui.app.classList.contains('side-left')) frac = 1 - frac;
         frac = Math.min(0.75, Math.max(0.25, frac));
         this.app.ui.panes.style.setProperty('--side', (frac * 100).toFixed(1) + '%');
-        localStorage.setItem('side-width', (frac * 100).toFixed(1) + '%');
       };
       const up = (): void => {
-        grip.removeEventListener('pointermove', move);
-        grip.removeEventListener('pointerup', up);
+        removeEventListener('pointermove', move);
+        removeEventListener('pointerup', up);
+        removeEventListener('pointercancel', up);
+        document.body.classList.remove('resizing');
+        const w = this.app.ui.panes.style.getPropertyValue('--side');
+        if (w) localStorage.setItem('side-width', w);
       };
-      grip.addEventListener('pointermove', move);
-      grip.addEventListener('pointerup', up);
+      // On the window, not the grip: the pointer leaves it as it moves.
+      addEventListener('pointermove', move);
+      addEventListener('pointerup', up);
+      addEventListener('pointercancel', up);
     });
     const w = localStorage.getItem('side-width');
     if (w) this.app.ui.panes.style.setProperty('--side', w);
