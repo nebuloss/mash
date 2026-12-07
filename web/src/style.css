@@ -923,6 +923,7 @@ body.drag-select, body.drag-select * { cursor: ns-resize !important; }
 }
 
 /* ---- Paused chats ---- */
-.paused-note { background: var(--tertiary-container, var(--secondary-container)); color: var(--on-tertiary-container, var(--on-secondary-container)); }
-.badge.paused { background: var(--tertiary-container, var(--secondary-container)); color: var(--on-tertiary-container, var(--on-secondary-container)); }
+.paused-note { background: var(--surface-container-high); color: var(--on-surface); }
+.paused-note > svg { color: var(--primary); }
+.badge.paused { background: var(--secondary-container); color: var(--on-secondary-container); }
 .fab-sm.pause { background: var(--secondary-container); color: var(--on-secondary-container); }
