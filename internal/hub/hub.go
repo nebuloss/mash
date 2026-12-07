@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -159,6 +160,10 @@ func (h *Hub) poll(ctx context.Context) {
 	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	ws, err := h.crush.Workspaces(cctx)
 	cancel()
+
+	// Crush lists workspaces in no fixed order; sort them so a reordering
+	// is not taken for a change.
+	slices.SortFunc(ws, func(a, b crush.Workspace) int { return strings.Compare(a.Path+a.ID, b.Path+b.ID) })
 
 	h.mu.Lock()
 	running := err == nil
