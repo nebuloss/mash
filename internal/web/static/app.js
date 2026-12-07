@@ -1307,16 +1307,24 @@
         closeDialog();
         resolve(v);
       };
+      const cancelBtn = $("confirm-cancel");
+      // The keys stay in the dialog: arrows and Tab move between the two
+      // buttons, Enter presses the focused one, Esc cancels.
       const onKey = (e) => {
-        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(false); }
-        else if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); done(true); }
+        const other = document.activeElement === okBtn ? cancelBtn : okBtn;
+        if (e.key === "Escape") done(false);
+        else if (e.key === "Enter" || e.key === " ") done(document.activeElement !== cancelBtn);
+        else if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Tab"].includes(e.key)) other.focus();
+        else return;
+        e.preventDefault();
+        e.stopPropagation();
       };
       okBtn.onclick = () => done(true);
-      $("confirm-cancel").onclick = () => done(false);
+      cancelBtn.onclick = () => done(false);
       document.addEventListener("keydown", onKey, true);
       pendingCancel = () => done(false);
       showDialog("confirm-dialog");
-      $("confirm-cancel").focus();
+      okBtn.focus(); // Del then Enter deletes.
     });
   }
   let pendingCancel = null;
