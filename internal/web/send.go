@@ -142,9 +142,17 @@ func (srv *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 		atts = append(atts, crush.Attachment{FilePath: name, FileName: name, MimeType: "text/markdown", Content: content})
 	}
 	prompt := buildPrompt(text, files)
-	if err := srv.crush.Send(r.Context(), ws.ID, crush.Prompt{SessionID: sid, Prompt: prompt, Attachments: atts}); err != nil {
+	p := crush.Prompt{SessionID: sid, Prompt: prompt, Attachments: atts}
+	busy := false
+	if s, err := srv.crush.AgentSession(r.Context(), ws.ID, sid); err == nil {
+		busy, _ = s["is_busy"].(bool)
+	}
+	if err := srv.crush.Send(r.Context(), ws.ID, p); err != nil {
 		crushError(w, err)
 		return
+	}
+	if busy {
+		srv.queued.add(ws.ID, sid, p) // So "Send now" can send its files too.
 	}
 	writeJSONStatus(w, http.StatusAccepted, map[string]any{"files": files})
 }

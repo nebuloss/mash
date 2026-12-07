@@ -54,6 +54,7 @@ type Server struct {
 	hub       *hub.Hub
 	store     Store
 	logins    *Logins
+	queued    queueMemory
 	maxUpload int64
 	mux       *http.ServeMux
 }
@@ -92,6 +93,9 @@ func New(c *crush.Client, h *hub.Hub, store Store, logins *Logins, maxUpload int
 	srv.mux.HandleFunc("GET /api/ws/{ws}/sessions/{sid}", srv.requireAuth(srv.handleSession))
 	srv.mux.HandleFunc("DELETE /api/ws/{ws}/sessions/{sid}", srv.requireAuth(srv.handleDeleteSession))
 	srv.mux.HandleFunc("GET /api/ws/{ws}/commands", srv.requireAuth(srv.handleCommands))
+	srv.mux.HandleFunc("GET /api/ws/{ws}/sessions/{sid}/queue", srv.requireAuth(srv.handleQueue))
+	srv.mux.HandleFunc("POST /api/ws/{ws}/sessions/{sid}/queue/clear", srv.requireAuth(srv.handleClearQueue))
+	srv.mux.HandleFunc("POST /api/ws/{ws}/sessions/{sid}/queue/send-now", srv.requireAuth(srv.handleSendNow))
 	srv.mux.HandleFunc("POST /api/ws/{ws}/sessions/{sid}/command", srv.requireAuth(srv.handleRunCommand))
 	srv.mux.HandleFunc("POST /api/ws/{ws}/sessions/{sid}/shell", srv.requireAuth(srv.handleShell))
 	srv.mux.HandleFunc("GET /api/ws/{ws}/models", srv.requireAuth(srv.handleModels))

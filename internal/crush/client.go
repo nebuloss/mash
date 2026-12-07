@@ -279,6 +279,17 @@ func (c *Client) DeleteSession(ctx context.Context, ws, sid string) error {
 	return c.do(ctx, http.MethodDelete, "/workspaces/"+url.PathEscape(ws)+"/sessions/"+url.PathEscape(sid), nil, nil)
 }
 
+// QueuedPrompts lists the prompts waiting for a busy session, as text.
+func (c *Client) QueuedPrompts(ctx context.Context, ws, sid string) ([]string, error) {
+	var ps []string
+	return ps, c.do(ctx, http.MethodGet, "/workspaces/"+url.PathEscape(ws)+"/agent/sessions/"+url.PathEscape(sid)+"/prompts/list", nil, &ps)
+}
+
+// ClearQueue drops a session's waiting prompts.
+func (c *Client) ClearQueue(ctx context.Context, ws, sid string) error {
+	return c.do(ctx, http.MethodPost, "/workspaces/"+url.PathEscape(ws)+"/agent/sessions/"+url.PathEscape(sid)+"/prompts/clear", nil, nil)
+}
+
 // CreateSession starts a new, empty session in a workspace.
 func (c *Client) CreateSession(ctx context.Context, ws, title string) (Session, error) {
 	var s Session

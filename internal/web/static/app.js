@@ -70,6 +70,7 @@
     commands: {}, // ws -> {at, list}: the "/" menu entries
     models: {}, // ws -> {at, list}: configured providers and their models
     model: null, // the open chat's model: {provider, model, name, reasoning_effort}
+    queue: [], // prompts waiting for the open chat's agent to finish
     fetchedChild: new Set(),
   };
   const treeIndex = new Map(); // tree row key -> what it shows, for the keyboard
@@ -322,6 +323,9 @@
     renderComposer();
     renderEmpty();
     hist.idx = -1;
+    st.queue = [];
+    renderQueue();
+    loadQueue();
     loadMessages();
     if (isChild(sid)) fetchChild(sid);
     st.model = null;
@@ -1287,6 +1291,7 @@
         x.send(fd);
       });
       $("input").value = "";
+      if (st.sendNowAfter) { st.sendNowAfter = false; sendNow(); } else setTimeout(loadQueue, 300);
       files.forEach((p) => p.url && URL.revokeObjectURL(p.url));
       st.pending = [];
       st.skills = [];
@@ -1896,6 +1901,7 @@
     ["Message", [
       ["Enter", "Send"],
       ["Shift+Enter", "New line"],
+      ["Ctrl+Enter", "While the agent works: stop it and send now"],
       ["↑  ↓", "Earlier messages (on an empty field)"],
       ["!command", "Run a shell command"],
     ]],
@@ -2133,6 +2139,70 @@
     }
   }
 
+  // ---- Queued messages ------------------------------------------------
+  // Crush keeps messages sent while the agent works until its turn ends,
+  // and sends no events about that queue: look while the agent is busy.
+  async function loadQueue() {
+    if (!st.cur) return;
+    const { ws, sid } = st.cur;
+    try {
+      const q = await api(`/api/ws/${ws}/sessions/${encodeURIComponent(sid)}/queue`);
+      if (!isCur(ws, sid)) return;
+      if (JSON.stringify(q) !== JSON.stringify(st.queue)) { st.queue = q; renderQueue(); }
+    } catch { /* A subagent or a closed project has no queue. */ }
+  }
+  setInterval(() => {
+    const s = curSession();
+    if (s && (s.is_busy || st.queue.length) && document.visibilityState === "visible") loadQueue();
+  }, 2000);
+
+  function renderQueue() {
+    const box = $("queued");
+    box.replaceChildren();
+    box.hidden = !st.queue.length;
+    if (!st.queue.length) return;
+    const head = el("div", "queued-head");
+    head.append(el("span", "queued-label", st.queue.length === 1 ? "Queued, sent when the agent finishes" : `${st.queue.length} queued, sent when the agent finishes`));
+    const now = el("button", "text-btn primary", "Send now");
+    now.type = "button";
+    now.title = "Stop the agent and send now (Ctrl+Enter)";
+    now.onclick = sendNow;
+    const drop = el("button", "text-btn", "Discard");
+    drop.type = "button";
+    drop.onclick = clearQueue;
+    head.append(drop, now);
+    box.append(head);
+    for (const t of st.queue) {
+      const m = el("div", "msg user queued");
+      const b = el("div", "bubble");
+      b.append(mdNode(t));
+      m.append(b);
+      box.append(m);
+    }
+    if (nearBottom()) toBottom();
+  }
+
+  async function sendNow() {
+    if (!st.cur) return;
+    const { ws, sid } = st.cur;
+    toast("Stopping the agent and sending…");
+    try {
+      await api(`/api/ws/${ws}/sessions/${encodeURIComponent(sid)}/queue/send-now`, { method: "POST" });
+      st.queue = [];
+      renderQueue();
+    } catch (e) { toast("Could not send now: " + e.message, true); loadQueue(); }
+  }
+
+  async function clearQueue() {
+    if (!st.cur) return;
+    const { ws, sid } = st.cur;
+    try {
+      await api(`/api/ws/${ws}/sessions/${encodeURIComponent(sid)}/queue/clear`, { method: "POST" });
+      st.queue = [];
+      renderQueue();
+    } catch (e) { toast("Could not discard: " + e.message, true); }
+  }
+
   // ---- Theme ----------------------------------------------------------
   function applyTheme(t) {
     const root = document.documentElement;
@@ -2279,6 +2349,14 @@
       if ((e.key === "PageUp" || e.key === "PageDown") && !input.value) {
         e.preventDefault();
         scrollChat(e.key === "PageUp" ? -1 : 1);
+        return;
+      }
+      // Ctrl+Enter while the agent works: stop it and send this now.
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.isComposing) {
+        e.preventDefault();
+        const s = curSession();
+        if (s && s.is_busy) st.sendNowAfter = true;
+        send();
         return;
       }
       // Enter sends on a keyboard; on touch screens it is a new line.
