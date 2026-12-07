@@ -18,6 +18,12 @@ export class Markdown {
         html(token: { text: string }): string {
           return Markdown.escape(token.text);
         },
+        // A picture of a file on the machine: no src yet, or the browser
+        // would ask mash for the path; the chat points it at the file.
+        image(token: { href: string; text: string }): string | false {
+          if (/^(https?:|data:|blob:)/i.test(token.href)) return false;
+          return `<img class="md-pic" data-path="${Markdown.escape(token.href)}" alt="${Markdown.escape(token.text)}">`;
+        },
       },
     });
   }
@@ -30,7 +36,7 @@ export class Markdown {
     let html: string;
     try {
       html = DOMPurify.sanitize(marked.parse(text, { gfm: true, breaks: true, async: false }) as string, {
-        ADD_ATTR: ['target'],
+        ADD_ATTR: ['target', 'data-path'],
         FORBID_ATTR: ['id', 'name', 'style'],
         FORBID_TAGS: ['form', 'input', 'button', 'textarea', 'select', 'style'],
         ALLOW_DATA_ATTR: false,

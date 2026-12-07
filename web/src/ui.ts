@@ -73,7 +73,6 @@ export class Ui {
   readonly argsFields = byId('args-fields');
   readonly argsCancel = byId<HTMLButtonElement>('args-cancel');
   readonly login = byId('login');
-  readonly lightbox = byId<HTMLTemplateElement>('tpl-lightbox');
 
   /** Whether the page is laid out for a phone (the drawer slides in). */
   static narrow(): boolean {

@@ -10,6 +10,16 @@ import type { Binary, Message, Reasoning, Report, ShellCommand, ToolCall, ToolRe
 /** Image types shown inline; anything else is a download. */
 const INLINE_IMAGE = /^image\/(png|jpeg|gif|webp|avif|bmp)$/;
 
+/**
+ * A picture's file named in an agent's text: a path, absolute, from home,
+ * or the project's, ending in an image type. Not part of a URL.
+ */
+const PIC_PATH = /(?<![\w:/.~-])((?:~|\.{1,2})?\/?(?:[\w@%+=,.~-]+\/)*[\w@%+=,.~-]+\.(?:png|jpe?g|gif|webp|avif|bmp))(?![\w/])/gi;
+
+/** The most pictures shown under one text, and the tiles of them. */
+const MAX_PICS = 12;
+const MAX_TILES = 4;
+
 /** MessageRenderer turns crush messages into the chat's elements. */
 export class MessageRenderer {
   /** With a store of its own, it draws the pane beside the main view. */
@@ -122,7 +132,15 @@ export class MessageRenderer {
           break;
         case 'text':
           // Text still being written changes on every event: not worth caching.
-          if (p.data.text) wrap.append(this.app.md.node(p.data.text, 'md', !streaming));
+          if (p.data.text) {
+            const node = this.app.md.node(p.data.text, 'md', !streaming);
+            wrap.append(node);
+            // Pictures once the text is done: not fetched on every event.
+            if (!streaming) {
+              const pics = this.pictures(node, p.data.text);
+              if (pics) wrap.append(pics);
+            }
+          }
           break;
         case 'tool_call':
           if (!group) {
@@ -263,9 +281,7 @@ export class MessageRenderer {
     }
     if (r) {
       if (r.data && r.mime_type?.startsWith('image/')) {
-        const img = el('img');
-        img.src = `data:${r.mime_type};base64,${r.data}`;
-        body.append(img);
+        body.append(this.image(`data:${r.mime_type};base64,${r.data}`, 'Tool result', 'tool-img'));
       }
       const out = MessageRenderer.toolOutput(call, r);
       if (out.trim()) {
@@ -337,7 +353,7 @@ export class MessageRenderer {
   }
 
   private attachment(b: Binary, url: string): HTMLElement {
-    if (INLINE_IMAGE.test(b.mime)) return this.image(url);
+    if (INLINE_IMAGE.test(b.mime)) return this.image(url, Fmt.base(b.path));
     const a = el('a', 'assist-chip');
     a.href = url;
     a.innerHTML = ICON.file;
@@ -345,19 +361,86 @@ export class MessageRenderer {
     return a;
   }
 
-  private image(src: string): HTMLElement {
-    const img = el('img', 'att-img');
+  /** A picture that opens in the viewer. */
+  private image(src: string, name = '', cls = 'att-img'): HTMLElement {
+    const img = el('img', cls) as HTMLImageElement;
     img.loading = 'lazy';
     img.src = src;
-    img.alt = '';
-    img.onclick = () => this.lightbox(src);
+    img.alt = name;
+    MessageRenderer.viewable(img, src, name);
     return img;
   }
 
-  private lightbox(src: string): void {
-    const lb = this.app.ui.lightbox.content.firstElementChild!.cloneNode(true) as HTMLElement;
-    lb.querySelector('img')!.src = src;
-    lb.onclick = () => lb.remove();
-    document.body.append(lb);
+  private static viewable(e: HTMLElement, src: string, name: string): void {
+    e.dataset.view = '';
+    e.dataset.src = src;
+    e.dataset.name = name;
+  }
+
+  /** The URL of a picture file on the machine, as an agent named it. */
+  private fileURL(path: string): string {
+    return `/api/ws/${this.store.cur?.ws}/file?path=${encodeURIComponent(path)}`;
+  }
+
+  /**
+   * An agent shows a picture by naming its file: written as a markdown
+   * image, it shows in place; named in the text, it shows in a grid under
+   * it. Paths that are not pictures, or not there, show nothing.
+   */
+  private pictures(node: HTMLElement, text: string): HTMLElement | null {
+    if (!this.store.cur) return null;
+    const placed = new Set<string>();
+    node.querySelectorAll<HTMLImageElement>('img[data-path]').forEach((img) => {
+      const path = img.dataset.path || '';
+      placed.add(path);
+      img.removeAttribute('data-path');
+      img.loading = 'lazy';
+      img.src = this.fileURL(path);
+      MessageRenderer.viewable(img, img.src, Fmt.base(path));
+      img.onerror = () => img.replaceWith(el('code', null, path));
+    });
+    const paths: string[] = [];
+    for (const m of text.matchAll(PIC_PATH)) {
+      const path = m[1]!;
+      if (placed.has(path) || paths.includes(path)) continue;
+      paths.push(path);
+      if (paths.length >= MAX_PICS) break;
+    }
+    if (!paths.length) return null;
+    const grid = el('div', 'pics');
+    const tiles: HTMLElement[] = [];
+    paths.forEach((path, i) => {
+      const src = this.fileURL(path);
+      if (i >= MAX_TILES) {
+        // Past the tiles: still a step in the viewer.
+        const more = el('span');
+        more.hidden = true;
+        MessageRenderer.viewable(more, src, Fmt.base(path));
+        grid.append(more);
+        return;
+      }
+      const tile = el('button', 'pic') as HTMLButtonElement;
+      tile.type = 'button';
+      tile.title = path;
+      MessageRenderer.viewable(tile, src, Fmt.base(path));
+      const img = el('img') as HTMLImageElement;
+      img.loading = 'lazy';
+      img.alt = Fmt.base(path);
+      img.src = src;
+      img.onload = () => grid.classList.add('ready');
+      img.onerror = () => {
+        tile.remove();
+        tiles.splice(tiles.indexOf(tile), 1);
+        grid.dataset.count = String(tiles.length);
+        if (!tiles.length) grid.remove();
+      };
+      tile.append(img, el('span', 'pic-name', Fmt.base(path)));
+      tiles.push(tile);
+      grid.append(tile);
+    });
+    const extra = paths.length - MAX_TILES;
+    if (extra > 0) tiles[tiles.length - 1]!.append(el('span', 'pic-more', `+${extra}`));
+    grid.dataset.count = String(tiles.length);
+    return grid;
   }
 }

@@ -1,3 +1,4 @@
+import { ImageViewer } from './viewer';
 import { Api } from './api';
 import { ChatView } from './chat';
 import { Composer } from './composer';
@@ -69,6 +70,7 @@ export class MashApp {
   readonly queue = new QueueView(this);
   readonly procs = new ProcControls(this);
   readonly attention = new Attention(this);
+  readonly viewer = new ImageViewer();
   readonly prompts = new Prompts(this);
   readonly modes = new ModeSwitch(this);
   readonly todos = new TodoStrip(this);
