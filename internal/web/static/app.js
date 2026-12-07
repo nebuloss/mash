@@ -250,6 +250,7 @@
       } else upsertSession(m.ws, d);
       renderSidebar();
       if (isCur(m.ws, d.id)) { renderHeader(); renderComposer(); renderTyping(); }
+      else if (st.cur && st.cur.ws === m.ws && d.parent_session_id) renderComposer();
       if (st.cur && m.ws === st.cur.ws && d.parent_session_id === st.cur.sid) updateSubCard(d.id);
       if (!st.cur) pickDefault();
     } else if (m.type === "message") {
@@ -711,9 +712,18 @@
     const child = s && s.parent_session_id;
     $("readonly").hidden = !child;
     $("readonly").innerHTML = child ? ICON.eye + "<span>Watching a subagent. To steer it, ask the main agent.</span>" : "";
+    if (child && running().length) {
+      const b = el("button", "text-btn primary danger", "Stop it");
+      b.type = "button";
+      b.title = "Stop this subagent (Esc Esc)";
+      b.onclick = stop;
+      $("readonly").append(b);
+    }
     c.querySelector(".composer-row").hidden = !!child;
     $("chips").hidden = !!child;
-    $("stop").hidden = !(s && s.is_busy) || !!child;
+    const what = running();
+    $("stop").hidden = !what.length || !!child;
+    $("stop").title = stopTitle(what);
     $("input").placeholder = s && s.is_busy ? "Queue a message for the agent" : "Message the agent";
     updateSend();
   }
@@ -1307,13 +1317,55 @@
     }
   }
 
-  async function stop() {
-    if (!st.cur) return;
-    try {
-      await api(`/api/ws/${st.cur.ws}/sessions/${encodeURIComponent(st.cur.sid)}/cancel`, { method: "POST" });
-    } catch (e) {
-      toast("Could not stop: " + e.message, true);
-    }
+  // What runs under a chat: its own turn, its subagents at any depth
+  // (crush leaves them running when the chat's turn is cancelled), and a
+  // "!" command started from this page.
+  function busyTree(ws, sid) {
+    const out = [];
+    const s = sessionOf(ws, sid);
+    if (s && s.is_busy) out.push(sid);
+    const walk = (parent) => {
+      for (const k of st.children.values()) {
+        if (k.parent_session_id !== parent) continue;
+        if (k.is_busy) out.push(k.id);
+        walk(k.id);
+      }
+    };
+    walk(sid);
+    return out;
+  }
+
+  function running(ws = st.cur && st.cur.ws, sid = st.cur && st.cur.sid) {
+    if (!ws || !sid) return [];
+    const out = busyTree(ws, sid);
+    if (st.shell && st.shell.ws === ws && st.shell.sid === sid) out.push("shell");
+    return out;
+  }
+
+  function stopTitle(what) {
+    const subs = what.filter((x) => x !== "shell" && x !== (st.cur && st.cur.sid)).length;
+    const parts = [];
+    if (what.includes("shell")) parts.push("the shell command");
+    if (st.cur && what.includes(st.cur.sid)) parts.push("the agent");
+    if (subs) parts.push(subs === 1 ? "1 subagent" : `${subs} subagents`);
+    return "Stop " + (parts.join(", ") || "the agent") + " (Esc Esc)";
+  }
+
+  // stopAll stops everything running under a chat.
+  async function stopAll(ws, sid) {
+    const what = running(ws, sid);
+    if (!what.length) return;
+    if (what.includes("shell") && st.shell) st.shell.abort.abort();
+    const ids = what.filter((x) => x !== "shell");
+    const res = await Promise.allSettled(ids.map((id) =>
+      api(`/api/ws/${ws}/sessions/${encodeURIComponent(id)}/cancel`, { method: "POST" })));
+    const failed = res.filter((r) => r.status === "rejected");
+    if (failed.length) toast("Could not stop: " + failed[0].reason.message, true);
+    else toast(ids.length > 1 ? `Stopped ${ids.length} agents.` : "Stopped.");
+  }
+
+  function stop() {
+    if (st.cur) stopAll(st.cur.ws, st.cur.sid);
   }
 
   // ---- "/" commands, "!" shell ----------------------------------------
@@ -1434,22 +1486,32 @@
 
   async function runShell(ws, sid, command) {
     st.sending = true;
+    const abort = new AbortController();
+    st.shell = { ws, sid, abort };
     updateSend();
+    renderComposer();
     try {
       const r = await api(`/api/ws/${ws}/sessions/${encodeURIComponent(sid)}/shell`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ command }),
+        signal: abort.signal,
       });
       $("input").value = "";
       autoGrow();
       try { localStorage.removeItem("draft:" + keyOf(ws, sid)); } catch {}
       if (r && r.exit_code) toast(`Exited with ${r.exit_code}`);
     } catch (e) {
-      toast("Shell command failed: " + e.message, true);
+      if (abort.signal.aborted) {
+        $("input").value = "";
+        autoGrow();
+        toast("Shell command stopped.");
+      } else toast("Shell command failed: " + e.message, true);
     } finally {
+      st.shell = null;
       st.sending = false;
       updateSend();
+      renderComposer();
     }
   }
 
@@ -1721,7 +1783,7 @@
       { icon: "tune", label: "Switch model…", kbd: "Alt+M", run: () => { if (!isCur(ws, s.id)) select(ws, s.id); setTimeout(openModelDialog, 0); } },
       { icon: "compress", label: "Compact (summarize)", run: () => api(`/api/ws/${ws}/sessions/${encodeURIComponent(s.id)}/command`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "builtin", id: "compact" }) }).then(() => toast("Compacting…"), (e) => toast(e.message, true)) },
     ];
-    if (s.is_busy) items.push({ icon: "stop", label: "Stop the agent", kbd: "Esc Esc", run: () => stopSession(ws, s.id) });
+    if (running(ws, s.id).length) items.push({ icon: "stop", label: busyTree(ws, s.id).length > 1 ? "Stop the agent and its subagents" : "Stop", kbd: "Esc Esc", run: () => stopAll(ws, s.id) });
     items.push("-", { icon: "selectIcon", label: sel.set.has(key) ? "Unselect" : "Select", kbd: "Ctrl+click", run: () => { toggleSel(key); sel.mode = matchMedia("(hover: none)").matches && sel.set.size > 0; renderSidebar(); } });
     items.push({ icon: "copy", label: "Copy title", run: () => copyText(s.title || "") });
     items.push({ icon: "del", label: "Delete chat…", kbd: "Del", danger: true, run: () => deleteSession(ws, s) });
@@ -1732,7 +1794,7 @@
     const key = ws + "/" + k.id;
     if (sel.set.size > 1 && sel.set.has(key)) return selectionMenu();
     const items = [{ icon: "open", label: "Watch", kbd: "Enter", run: () => select(ws, k.id) }];
-    if (k.is_busy) items.push({ icon: "stop", label: "Stop this subagent", run: () => stopSession(ws, k.id) });
+    if (busyTree(ws, k.id).length) items.push({ icon: "stop", label: "Stop this subagent", run: () => stopAll(ws, k.id) });
     items.push({ icon: "edit", label: "Rename…", kbd: "F2", run: () => renameSession(ws, k) });
     items.push("-", { icon: "selectIcon", label: sel.set.has(key) ? "Unselect" : "Select", kbd: "Ctrl+click", run: () => { toggleSel(key); sel.mode = matchMedia("(hover: none)").matches && sel.set.size > 0; renderSidebar(); } });
     items.push({ icon: "copy", label: "Copy title", run: () => copyText(k.title || "") });
@@ -1755,13 +1817,6 @@
       "-",
       { icon: "copy", label: "Copy path", run: () => copyText(w.path) },
     ];
-  }
-
-  async function stopSession(ws, sid) {
-    try {
-      await api(`/api/ws/${ws}/sessions/${encodeURIComponent(sid)}/cancel`, { method: "POST" });
-      toast("Stopped. Send a message to carry on.");
-    } catch (e) { toast("Could not stop: " + e.message, true); }
   }
 
   function renameSession(ws, s) { rename(ws, s); }
@@ -1883,7 +1938,7 @@
       ["Ctrl+K", "Go to the session tree"],
       ["Ctrl+B", "Show / hide the sidebar"],
       ["PgUp  PgDn  Home  End", "Scroll the chat"],
-      ["Esc Esc", "Stop the agent"],
+      ["Esc Esc", "Stop everything running in this chat: the agent, its subagents, a ! command"],
       ["?", "This help"],
     ]],
     ["Session tree", [
@@ -2089,11 +2144,10 @@
       if (slash.open) return; // The field closes it.
       if (clearSel()) return;
       if ($("app").classList.contains("drawer-open")) { setDrawer(false); return; }
-      const s = curSession();
-      if (s && s.is_busy && !e.repeat) {
+      if (running().length && !e.repeat) {
         e.preventDefault();
-        if (Date.now() - lastEsc < 1500) { lastEsc = 0; stopSession(st.cur.ws, st.cur.sid); }
-        else { lastEsc = Date.now(); toast("Press Esc again to stop the agent"); }
+        if (Date.now() - lastEsc < 1500) { lastEsc = 0; stop(); }
+        else { lastEsc = Date.now(); toast("Press Esc again to " + stopTitle(running()).replace(/ \(Esc Esc\)$/, "").toLowerCase()); }
       }
       return;
     }

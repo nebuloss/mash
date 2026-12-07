@@ -648,3 +648,5 @@ body.drag-select, body.drag-select * { cursor: ns-resize !important; }
 .queued-head .text-btn { padding: 6px 14px; }
 .msg.queued { margin: 10px 0; animation: none; }
 .msg.queued .bubble { background: none; color: var(--on-surface-variant); border: 1.5px dashed var(--outline); }
+
+.readonly-note .text-btn { margin-left: 4px; padding: 4px 12px; }
