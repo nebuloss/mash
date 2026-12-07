@@ -34,10 +34,12 @@ the last one closes, so crush can still close projects and stop its server.
 
    Crush sessions started afterwards run through one local server.
 
-2. Install and start mash as a user service:
+2. Install and start mash as a user service. Put the binary on the system
+   path: crush runs `!` commands in its server, whose `PATH` is whatever the
+   first crush started with, which may lack `~/.local/bin`.
 
    ```sh
-   install -Dm755 mash ~/.local/bin/mash
+   sudo install -m755 mash /usr/local/bin/mash
    install -Dm644 deploy/mash.service ~/.config/systemd/user/mash.service
    systemctl --user daemon-reload && systemctl --user enable --now mash
    loginctl enable-linger "$USER"
