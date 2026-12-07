@@ -23,7 +23,16 @@ export class Api {
       throw new Unauthorized();
     }
     const ct = res.headers.get('content-type') || '';
-    const body = ct.includes('json') ? ((await res.json()) as unknown) : null;
+    // An empty body is fine whatever its type says (crush sends some).
+    const text = await res.text();
+    let body: unknown = null;
+    if (text && ct.includes('json')) {
+      try {
+        body = JSON.parse(text);
+      } catch {
+        body = null;
+      }
+    }
     if (!res.ok) throw new Error((body as { error?: string } | null)?.error || res.statusText);
     return body as T;
   }

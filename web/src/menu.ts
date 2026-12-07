@@ -15,6 +15,10 @@ export type MenuEntry = MenuItem | '-';
 /** ContextMenu shows right-click and long-press menus. */
 export class ContextMenu {
   private opener: Element | null = null;
+  /** A long press is being held. */
+  private pressing = false;
+  /** Called once no press is held and no menu is open. */
+  private idle: (() => void)[] = [];
 
   constructor() {
     addEventListener('click', (e) => {
@@ -27,30 +31,71 @@ export class ContextMenu {
     return !!document.querySelector('.ctx-menu');
   }
 
+  /** Whether a press is held or a menu open: what is under it should stay put. */
+  busy(): boolean {
+    return this.pressing || this.isOpen();
+  }
+
+  /** Runs fn once nothing is pressed and no menu is open. */
+  whenIdle(fn: () => void): void {
+    if (!this.busy()) fn();
+    else if (!this.idle.includes(fn)) this.idle.push(fn);
+  }
+
+  private settle(): void {
+    if (this.busy()) return;
+    const fns = this.idle;
+    this.idle = [];
+    fns.forEach((f) => f());
+  }
+
   /** Opens items' menu on right click, or a long press on touch screens. */
   bind(node: HTMLElement, items: () => MenuEntry[]): void {
     node.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       this.open(e.clientX, e.clientY, items());
     });
+    this.onLongPress(node, (x, y) => this.open(x, y, items()));
+  }
+
+  /**
+   * Calls fn on a long press (550ms without moving): touch screens, iOS
+   * above all, send no contextmenu event for it.
+   */
+  onLongPress(node: HTMLElement, fn: (x: number, y: number, target: Element) => void): void {
     let t: ReturnType<typeof setTimeout> | null = null;
+    let start = { x: 0, y: 0 };
     node.addEventListener('touchstart', (e) => {
       const p = e.touches[0];
-      if (!p) return;
+      if (!p || e.touches.length > 1) return;
+      start = { x: p.clientX, y: p.clientY };
+      const target = e.target as Element;
+      this.pressing = true;
       t = setTimeout(() => {
         t = null;
-        this.open(p.clientX, p.clientY, items());
+        this.pressing = false;
+        fn(p.clientX, p.clientY, target);
+        navigator.vibrate?.(10);
       }, 550);
     }, { passive: true });
     const cancel = (): void => {
       if (t) clearTimeout(t);
       t = null;
+      if (this.pressing) {
+        this.pressing = false;
+        this.settle();
+      }
     };
     node.addEventListener('touchend', (e) => {
       if (!t && this.isOpen()) e.preventDefault();
       cancel();
     });
-    node.addEventListener('touchmove', cancel, { passive: true });
+    node.addEventListener('touchmove', (e) => {
+      const p = e.touches[0];
+      // A finger wobbles: only a real move cancels.
+      if (!p || Math.hypot(p.clientX - start.x, p.clientY - start.y) > 10) cancel();
+    }, { passive: true });
+    node.addEventListener('touchcancel', cancel, { passive: true });
   }
 
   open(x: number, y: number, items: MenuEntry[]): void {
@@ -104,5 +149,6 @@ export class ContextMenu {
     const had = this.isOpen();
     document.querySelectorAll('.ctx-menu').forEach((m) => m.remove());
     if (had && restore && this.opener instanceof HTMLElement && this.opener.isConnected) this.opener.focus();
+    if (had) this.settle();
   }
 }

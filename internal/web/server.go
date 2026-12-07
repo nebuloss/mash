@@ -67,9 +67,14 @@ func New(c *crush.Client, h *hub.Hub, store Store, logins *Logins, maxUpload int
 	// Vite names the scripts and styles after their content, so they never
 	// change under a name and can be kept for good.
 	srv.mux.Handle("GET /assets/", immutable(files))
-	for _, name := range []string{"/icon.svg", "/theme.js"} {
+	for _, name := range []string{"/icon.svg", "/theme.js", "/sw.js"} {
 		srv.mux.Handle("GET "+name, revalidate(files))
 	}
+	// Shares from other apps go to the service worker, which only runs over
+	// HTTPS; without it the browser posts here, and the page just opens.
+	srv.mux.HandleFunc("POST /share", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+	})
 	srv.mux.HandleFunc("GET /manifest.webmanifest", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/manifest+json")
 		w.Header().Set("Cache-Control", "no-cache")

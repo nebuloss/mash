@@ -17,8 +17,9 @@ export class Diff {
 
   /** The lines of a against b, by longest common subsequence. */
   static lines(a: string, b: string): DiffLine[] {
-    const x = a.split('\n');
-    const y = b.split('\n');
+    // No text is no lines (a new or emptied file), not one empty line.
+    const x = a === '' ? [] : a.split('\n');
+    const y = b === '' ? [] : b.split('\n');
     // Common head and tail first: an edit usually touches a few lines.
     let head = 0;
     while (head < x.length && head < y.length && x[head] === y[head]) head++;

@@ -195,3 +195,14 @@ export interface Proc {
 }
 
 export type ProcAction = 'suspend' | 'resume' | 'stop';
+
+/** Something the agent tells the user out of band: an error, a sign-in. */
+export interface AgentEvent {
+  type: string;
+  error?: string;
+  session_id?: string;
+  session_title?: string;
+  provider_id?: string;
+  aws_sso_command?: string;
+  aws_sso_url?: string;
+}

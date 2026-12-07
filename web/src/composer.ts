@@ -39,6 +39,8 @@ export class Composer {
   /** Ctrl+Enter while the agent works: stop it and send right away. */
   sendNowAfter = false;
   private readonly hist = { idx: -1, draft: '' };
+  /** What was sent in each project's other chats, oldest first. */
+  private readonly projectHist = new Map<string, string[]>();
 
   constructor(private readonly app: MashApp) {
     const ui = app.ui;
@@ -150,6 +152,7 @@ export class Composer {
   /** Called when another chat opens: its draft replaces the field. */
   opened(ws: string, sid: string): void {
     this.hist.idx = -1;
+    void this.loadHistory(ws);
     this.app.ui.input.value = Saved.get('draft:' + Store.key(ws, sid)) || '';
     this.autoGrow();
     this.updateSend();
@@ -178,6 +181,15 @@ export class Composer {
       this.autoGrow();
     }
     Saved.set('draft:' + Store.key(ws, sid), null);
+  }
+
+  /** Adds text at the end of the field, on its own line. */
+  insertText(text: string): void {
+    const input = this.app.ui.input;
+    input.value = input.value ? input.value.replace(/\s*$/, '\n') + text : text;
+    this.autoGrow();
+    this.updateSend();
+    this.focus();
   }
 
   addFiles(list: File[]): void {
@@ -355,8 +367,30 @@ export class Composer {
     }
   }
 
-  /** What was sent in this chat, for the history keys. */
+  /** Reads what was sent in a project's chats, for the history keys. */
+  private async loadHistory(ws: string): Promise<void> {
+    try {
+      const list = await this.app.api.get<{ text: string }[]>(`/api/ws/${ws}/prompts`);
+      this.projectHist.set(ws, list.map((p) => p.text).reverse());
+    } catch {
+      /* This chat's own history still works. */
+    }
+  }
+
+  /**
+   * The history keys' list, oldest first: the project's other chats, then
+   * this one, so Up goes back through this chat before the others.
+   */
   private sentTexts(): string[] {
+    const own = this.ownTexts();
+    const ws = this.app.store.cur?.ws;
+    const mine = new Set(own);
+    const others = (ws && this.projectHist.get(ws)) || [];
+    return [...others.filter((t) => !mine.has(t)), ...own];
+  }
+
+  /** What was sent in this chat. */
+  private ownTexts(): string[] {
     return this.app.store.ordered()
       .filter((m) => m.role === 'user')
       .map((m) => (m.parts || []).map((p) => (p.type === 'text' ? p.data.text : '')).filter(Boolean).join('\n')

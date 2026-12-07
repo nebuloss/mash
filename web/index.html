@@ -42,6 +42,10 @@
         <span class="label">Keyboard shortcuts</span>
         <kbd>?</kbd>
       </button>
+      <button id="sound" class="nav-item" type="button">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22c1.1 0 2-.9 2-2h-4c0 1.1.89 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/></svg>
+        <span class="label">Alerts</span>
+      </button>
       <button id="logout" class="nav-item" type="button">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4V5z"/></svg>
         <span class="label">Sign out</span>
@@ -65,15 +69,24 @@
         <div id="subtitle" class="subtitle"></div>
       </div>
       <div id="status" class="status"></div>
+      <button id="newchat" class="icon-btn" type="button" title="New chat in this project (Alt+N)" aria-label="New chat" hidden>
+        <svg class="icon" viewBox="0 0 24 24"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-3 9h-4v4h-2v-4H7V9h4V5h2v4h4v2z"/></svg>
+      </button>
     </header>
     <div id="busybar" class="linear" hidden><div></div></div>
+    <div id="banner" class="banner" role="alert" hidden></div>
 
     <section id="chat" class="chat" aria-live="polite">
       <div id="messages" class="messages"></div>
       <div id="queued" class="messages queued-box" hidden></div>
       <div id="empty" class="empty"></div>
     </section>
+    <button id="jump" class="jump" type="button" title="Jump to the latest (End)" hidden>
+      <svg class="icon" viewBox="0 0 24 24"><path d="M20 12l-1.41-1.41L13 16.17V4h-2v12.17l-5.58-5.59L4 12l8 8 8-8z"/></svg>
+      <span id="jump-count"></span>
+    </button>
 
+    <div id="todos" class="todos" hidden></div>
     <div id="asks" class="asks" hidden></div>
 
     <form id="composer" class="composer" hidden>

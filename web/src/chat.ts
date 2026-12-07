@@ -14,6 +14,11 @@ export class ChatView {
   readonly renderer: MessageRenderer;
   private readonly dirty = new Set<string>();
   private queued = false;
+  /** How many of the latest messages are drawn; earlier ones on demand. */
+  private static readonly PAGE = 60;
+  private limit = ChatView.PAGE;
+  /** Messages that arrived while the user read further up. */
+  private unseen = 0;
 
   constructor(private readonly app: MashApp) {
     this.renderer = new MessageRenderer(app);
@@ -31,7 +36,19 @@ export class ChatView {
         () => Toaster.show('Could not copy; select the text instead', true),
       );
     });
-    box.addEventListener('contextmenu', (e) => this.menu(e));
+    app.ui.chat.addEventListener('scroll', () => this.updateJump(), { passive: true });
+    app.ui.jump.onclick = () => {
+      this.toBottom();
+      this.updateJump();
+    };
+    box.addEventListener('contextmenu', (e) => {
+      if (this.menu(e.target as Element, e.clientX, e.clientY)) e.preventDefault();
+    });
+    app.menu.onLongPress(box, (x, y, target) => {
+      // Not on a link or a field: they have their own long press.
+      if (target.closest('a, input, textarea, summary')) return;
+      this.menu(target, x, y);
+    });
   }
 
   private get store(): Store {
@@ -40,6 +57,27 @@ export class ChatView {
 
   clear(): void {
     this.app.ui.messages.replaceChildren();
+    this.limit = ChatView.PAGE;
+    this.unseen = 0;
+    this.updateJump();
+  }
+
+  /** The jump button shows when the latest is out of sight. */
+  private updateJump(): void {
+    const near = this.nearBottom();
+    if (near) this.unseen = 0;
+    const j = this.app.ui.jump;
+    j.hidden = near || !this.store.msgs.size;
+    this.app.ui.jumpCount.textContent = this.unseen ? String(this.unseen) : '';
+  }
+
+  /** Draws earlier messages, keeping what is on screen in place. */
+  private showEarlier(): void {
+    const c = this.app.ui.chat;
+    const fromBottom = c.scrollHeight - c.scrollTop;
+    this.limit += 100;
+    this.renderAll(false);
+    c.scrollTop = c.scrollHeight - fromBottom;
   }
 
   /** Re-renders a message soon; no id re-renders them all. */
@@ -73,10 +111,22 @@ export class ChatView {
 
   renderAll(jump: boolean): void {
     const stick = jump || this.nearBottom();
-    this.app.ui.messages.replaceChildren(...this.store.ordered().map((m) => this.renderer.render(m)));
+    const all = this.store.ordered();
+    const shown = all.slice(Math.max(0, all.length - this.limit));
+    const nodes: Node[] = [];
+    const hidden = all.length - shown.length;
+    if (hidden > 0) {
+      const more = el('button', 'text-btn earlier', `Show ${Math.min(100, hidden)} earlier message${hidden === 1 ? '' : 's'} (${hidden} hidden)`);
+      more.type = 'button';
+      more.onclick = () => this.showEarlier();
+      nodes.push(more);
+    }
+    for (const m of shown) nodes.push(this.renderer.render(m));
+    this.app.ui.messages.replaceChildren(...nodes);
     this.renderTyping();
     this.renderEmpty();
     if (stick) this.toBottom();
+    this.updateJump();
   }
 
   private renderOne(id: string): void {
@@ -92,6 +142,12 @@ export class ChatView {
       return;
     }
     const stick = this.nearBottom();
+    if (!old) {
+      // Older than what is drawn: it shows with the earlier ones.
+      const all = this.store.ordered();
+      if (all.findIndex((x) => x.id === id) < all.length - this.limit - 1) return;
+      if (!stick) this.unseen++;
+    }
     const node = this.renderer.render(m);
     if (old) old.replaceWith(node);
     else {
@@ -104,6 +160,7 @@ export class ChatView {
     this.renderTyping();
     this.renderEmpty();
     if (stick) this.toBottom();
+    this.updateJump();
   }
 
   /** The dots while the agent works and has not started writing. */
@@ -143,11 +200,10 @@ export class ChatView {
     e.hidden = !html;
   }
 
-  /** Right click in the chat: copy what is under the pointer. */
-  private menu(e: MouseEvent): void {
-    const target = e.target as Element;
+  /** Right click or long press in the chat: copy what is under it. True when a menu opened. */
+  private menu(target: Element, x: number, y: number): boolean {
     const msgEl = target.closest<HTMLElement>('.msg');
-    if (!msgEl || target.closest('a, input, textarea')) return;
+    if (!msgEl || target.closest('a, input, textarea')) return false;
     const m = this.store.msgs.get(msgEl.dataset.id || '');
     const items: MenuEntry[] = [];
     const selText = String(getSelection() || '').trim();
@@ -174,8 +230,8 @@ export class ChatView {
     if (img?.src) items.push({ icon: 'open', label: 'Open image', run: () => window.open(img.src, '_blank', 'noopener') });
     const text = m && Store.text(m);
     if (text) items.push({ icon: 'copy', label: 'Copy message', run: () => Clipboard.copy(text, 'Message copied') });
-    if (!items.length) return;
-    e.preventDefault();
-    this.app.menu.open(e.clientX, e.clientY, items);
+    if (!items.length) return false;
+    this.app.menu.open(x, y, items);
+    return true;
   }
 }

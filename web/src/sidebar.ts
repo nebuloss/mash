@@ -39,7 +39,14 @@ export class Sidebar {
     return this.app.store;
   }
 
+  private readonly renderLater = (): void => this.render();
+
   render(): void {
+    // Rows under a finger or a menu stay until it is done with them.
+    if (this.app.menu.busy()) {
+      this.app.menu.whenIdle(this.renderLater);
+      return;
+    }
     const nav = this.app.ui.projects;
     const store = this.store;
     // Unread chats count in the tab title.
@@ -384,6 +391,7 @@ export class Sidebar {
         run: () => app.api.post(Api.session(ws, s.id) + '/command', { kind: 'builtin', id: 'compact' })
           .then(() => Toaster.show('Compacting…'), (e: Error) => Toaster.show(e.message, true)),
       },
+      { icon: 'file', label: 'Files changed…', run: () => void app.files.open(ws, s.id) },
     ];
     if (app.stopper.running(ws, s.id).length) {
       items.push({
@@ -424,6 +432,7 @@ export class Sidebar {
       { icon: 'open', label: folded ? 'Unfold' : 'Fold', kbd: folded ? '→' : '←', run: () => this.toggleFold(w) },
       '-',
       { icon: 'copy', label: 'Copy path', run: () => Clipboard.copy(w.path) },
+      { icon: 'tune', label: 'Project health…', run: () => this.app.health.open(w.id) },
       '-',
       ...this.app.modes.entries(w.id),
     ];

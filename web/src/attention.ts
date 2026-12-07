@@ -1,5 +1,6 @@
 import { Saved } from './dom';
 import type { MashApp } from './app';
+import type { MenuEntry } from './menu';
 
 /**
  * Attention tells the user something needs them when they look elsewhere:
@@ -33,6 +34,42 @@ export class Attention {
     addEventListener('pointerdown', unlock, { once: true });
     addEventListener('keydown', unlock, { once: true });
     document.addEventListener('visibilitychange', () => this.update());
+    app.ui.sound.onclick = () => this.menu();
+    this.renderButton();
+  }
+
+  private renderButton(): void {
+    const b = this.app.ui.sound;
+    const label = b.querySelector('.label');
+    const parts = [this.sound ? 'sound on' : 'sound off'];
+    if (Attention.notifying()) parts.push('notifications on');
+    if (label) label.textContent = 'Alerts: ' + parts.join(', ');
+    b.title = 'When a chat needs you or finishes while you look elsewhere';
+  }
+
+  /** The alerts menu: sound, and notifications where the browser has them. */
+  private menu(): void {
+    const r = this.app.ui.sound.getBoundingClientRect();
+    const items: MenuEntry[] = [{
+      icon: this.sound ? 'checkBox' : 'selectIcon',
+      label: 'Sound and vibration',
+      run: () => {
+        this.sound = !this.sound;
+        this.renderButton();
+        if (this.sound) this.beep([880]);
+      },
+    }];
+    if (Attention.canNotify()) {
+      const on = Notification.permission === 'granted';
+      items.push({
+        icon: on ? 'checkBox' : 'selectIcon',
+        label: Notification.permission === 'denied' ? 'Notifications (blocked in the browser)' : on ? 'Notifications (turn off in the browser)' : 'Notifications',
+        run: () => void this.enableNotifications().then(() => this.renderButton()),
+      });
+    } else {
+      items.push({ icon: 'alert', label: 'Notifications need HTTPS', run: () => undefined });
+    }
+    this.app.menu.open(r.left, r.top - 8 - 44 * items.length, items);
   }
 
   /** Whether sounds play; on by default. */

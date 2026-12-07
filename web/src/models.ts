@@ -37,7 +37,7 @@ export class ModelPicker {
       const m = await this.app.api.get<ChatModel>(Api.session(cur.ws, cur.sid) + '/model');
       if (store.isCur(cur.ws, cur.sid)) {
         store.model = m;
-        this.renderChip();
+        this.app.header.render();
       }
     } catch {
       /* A chat that never ran may have none yet. */

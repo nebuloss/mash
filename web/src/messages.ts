@@ -1,3 +1,4 @@
+import { Diff, type DiffLine } from './diff';
 import { Clipboard } from './clipboard';
 import { el, parseJSON } from './dom';
 import { Fmt } from './format';
@@ -167,12 +168,17 @@ export class MessageRenderer {
   }
 
   /** A <details> whose open state survives re-renders. */
-  details(key: string, cls: string, summary: Node[], body: Node | null): HTMLDetailsElement {
+  details(key: string, cls: string, summary: Node[], body: Node | null, openByDefault = false): HTMLDetailsElement {
     const d = el('details', cls);
-    if (this.store.open.has(key)) d.open = true;
+    if (this.store.open.has(key) || (openByDefault && !this.store.shut.has(key))) d.open = true;
     d.ontoggle = () => {
-      if (d.open) this.store.open.add(key);
-      else this.store.open.delete(key);
+      if (d.open) {
+        this.store.open.add(key);
+        this.store.shut.delete(key);
+      } else {
+        this.store.open.delete(key);
+        this.store.shut.add(key);
+      }
     };
     const s = el('summary');
     s.append(...summary);
@@ -187,9 +193,37 @@ export class MessageRenderer {
     return this.details('think:' + m.id, 'think', [iconNode('chevDown'), document.createTextNode(label)], el('div', 'think-body', r.thinking.trim()));
   }
 
+  /** The diff an edit, multiedit or write call made, from its result. */
+  static toolDiff(call: ToolCall, r: ToolResult | undefined): DiffLine[] | null {
+    if (!r || r.is_error || !['edit', 'multiedit', 'write'].includes(call.name)) return null;
+    const meta = parseJSON<{ old_content?: string; new_content?: string; diff?: string }>(r.metadata);
+    if (!meta) return null;
+    if (typeof meta.diff === 'string' && meta.diff) return Diff.parseUnified(meta.diff);
+    if (typeof meta.old_content === 'string' || typeof meta.new_content === 'string') return Diff.lines(meta.old_content || '', meta.new_content || '');
+    return null;
+  }
+
+  /** A long output, cut unless the user asked for all of it. */
+  private longPre(key: string, text: string): HTMLElement {
+    const max = 20000;
+    if (text.length <= max || this.store.full.has(key)) return el('pre', null, text);
+    const wrap = el('div', 'long-out');
+    wrap.append(el('pre', null, text.slice(0, max) + '\n…'));
+    const more = el('button', 'text-btn small', `Show all (${Math.round(text.length / 1024)} KB)`);
+    more.type = 'button';
+    more.onclick = (e) => {
+      e.preventDefault();
+      this.store.full.add(key);
+      wrap.replaceWith(el('pre', null, text));
+    };
+    wrap.append(more);
+    return wrap;
+  }
+
   private tool(call: ToolCall): HTMLElement {
     const r = this.store.results.get(call.id);
-    const node = this.details('tool:' + call.id, 'tool' + (r ? (r.is_error ? ' err' : ' ok') : ''), [], null);
+    const live = r ? undefined : this.store.progress.get(call.id);
+    const node = this.details('tool:' + call.id, 'tool' + (r ? (r.is_error ? ' err' : ' ok') : ''), [], null, live !== undefined);
     node.dataset.call = call.id;
     const sum = node.querySelector('summary')!;
     const arg = el('span', 't-arg', MessageRenderer.toolArg(call.name, call.input));
@@ -197,10 +231,28 @@ export class MessageRenderer {
     const state = el('span', 't-state');
     if (!r) state.append(el('span', 'spinner'));
     else state.innerHTML = r.is_error ? ICON.err : ICON.ok;
-    sum.append(iconNode('chevDown'), el('span', 't-name', call.name), arg, el('span', 't-ctl'), state);
+    const diff = MessageRenderer.toolDiff(call, r);
+    const stats = diff && Diff.stats(diff);
+    const stat = el('span', 't-stat');
+    if (stats) {
+      if (stats.add) stat.append(el('span', 'plus', '+' + stats.add));
+      if (stats.del) stat.append(el('span', 'minus', '−' + stats.del));
+    }
+    sum.append(iconNode('chevDown'), el('span', 't-name', call.name), arg, stat, el('span', 't-ctl'), state);
     this.app.procs.fill(node, call.id);
 
     const body = el('div', 'tool-body');
+    if (diff) {
+      body.append(Diff.node(diff));
+      node.append(body);
+      return node;
+    }
+    if (live !== undefined) {
+      body.append(el('div', 't-label', 'live output'));
+      const pre = el('pre', 't-live', live);
+      body.append(pre);
+      requestAnimationFrame(() => (pre.scrollTop = pre.scrollHeight));
+    }
     const input = parseJSON(call.input);
     const longInput = input && (input.content || input.new_string || input.prompt || input.command);
     if (longInput && String(longInput).length > 80) {
@@ -218,7 +270,7 @@ export class MessageRenderer {
       if (out.trim()) {
         const lab = el('div', 't-label', r.is_error ? 'error' : 'output');
         lab.append(Clipboard.button(() => out, 'Copy output'));
-        body.append(lab, el('pre', null, out.length > 20000 ? out.slice(0, 20000) + '\n…' : out));
+        body.append(lab, this.longPre('out:' + call.id, out));
       }
     }
     if (body.childElementCount) node.append(body);

@@ -12,6 +12,7 @@ export class Ui {
   readonly theme = byId('theme');
   readonly helpOpen = byId<HTMLButtonElement>('help-open');
   readonly logout = byId<HTMLButtonElement>('logout');
+  readonly sound = byId<HTMLButtonElement>('sound');
   readonly scrim = byId('scrim');
   readonly menu = byId<HTMLButtonElement>('menu');
   readonly back = byId<HTMLButtonElement>('back');
@@ -24,6 +25,11 @@ export class Ui {
   readonly queued = byId('queued');
   readonly empty = byId('empty');
   readonly asks = byId('asks');
+  readonly todos = byId('todos');
+  readonly banner = byId('banner');
+  readonly newchat = byId<HTMLButtonElement>('newchat');
+  readonly jump = byId<HTMLButtonElement>('jump');
+  readonly jumpCount = byId('jump-count');
   readonly composer = byId<HTMLFormElement>('composer');
   readonly composerRow = this.composer.querySelector('.composer-row') as HTMLElement;
   readonly readonly = byId('readonly');

@@ -43,6 +43,12 @@ export class Store {
   readonly unread = new Set<string>();
   /** Keys of <details> the user opened, kept across re-renders. */
   readonly open = new Set<string>();
+  /** Folds the user closed: a running command's live output stays closed. */
+  readonly shut = new Set<string>();
+  /** Live output of the open chat's running commands, by call id. */
+  readonly progress = new Map<string, string>();
+  /** Outputs shown in full rather than cut. */
+  readonly full = new Set<string>();
   /** Projects showing all their chats. */
   readonly expanded = new Set<string>();
   /** Folded projects, by path, kept in this browser. */
@@ -172,6 +178,12 @@ export class Store {
       this.msgs.set(m.id, m);
       this.indexResults(m);
     }
+  }
+
+  /** The message holding a tool call. */
+  callOwner(id: string): Message | null {
+    for (const m of this.msgs.values()) if (m.role === 'assistant' && (m.parts || []).some((p) => p.type === 'tool_call' && p.data.id === id)) return m;
+    return null;
   }
 
   findCall(id: string): ToolCall | null {

@@ -14,6 +14,10 @@ import { ProcControls } from './procs';
 import { Prompts } from './prompts';
 import { Attention } from './attention';
 import { ModeSwitch } from './mode';
+import { TodoStrip } from './todos';
+import { FilesChanged } from './files';
+import { ProjectHealth } from './health';
+import { Pwa } from './pwa';
 import { QueueView } from './queue';
 import { Selection } from './selection';
 import { Sidebar } from './sidebar';
@@ -23,7 +27,8 @@ import { Store } from './store';
 import { Subagents } from './subagents';
 import { Theme } from './theme';
 import { Toaster } from './toast';
-import type { LiveEvent, Message, Session, Snapshot } from './types';
+import type { AgentEvent, LiveEvent, Message, Session, Snapshot } from './types';
+import { ICON } from './icons';
 import { Ui } from './ui';
 
 /** Events for the open chat that arrive while its messages are read. */
@@ -58,6 +63,10 @@ export class MashApp {
   readonly attention = new Attention(this);
   readonly prompts = new Prompts(this);
   readonly modes = new ModeSwitch(this);
+  readonly todos = new TodoStrip(this);
+  readonly files = new FilesChanged(this);
+  readonly health = new ProjectHealth(this);
+  readonly pwa = new Pwa(this);
   readonly keyboard = new Keyboard(this);
   readonly theme = new Theme(this.ui.theme);
   private readonly live = new LiveStream('/api/events', {
@@ -138,6 +147,18 @@ export class MashApp {
     const d = m.data;
     if (!d) return;
     if (this.prompts.onEvent(m)) return;
+    if (m.type === 'tool_progress') {
+      this.onProgress(m.ws, d as { session_id?: string; tool_call_id?: string; output?: string });
+      return;
+    }
+    if (m.type === 'lsp_event' || m.type === 'mcp_event') {
+      this.health.changed(m.ws);
+      return;
+    }
+    if (m.type === 'agent_event') {
+      this.onAgentEvent(m.ws, d as unknown as AgentEvent);
+      return;
+    }
     if (m.type === 'permission_mode_changed') {
       this.modes.set(m.ws, (d as { mode?: string }).mode);
       return;
@@ -175,7 +196,15 @@ export class MashApp {
       }
       this.applyMessage(m.op, msg);
       if (this.loading && this.loading.ws === m.ws && this.loading.sid === msg.session_id) this.loading.events.push({ ...(m.op ? { op: m.op } : {}), m: msg });
-      this.chat.schedule(msg.role === 'tool' ? null : msg.id);
+      if (msg.role === 'tool') {
+        // A result changes the call it answers: re-render just its message.
+        for (const p of msg.parts || []) {
+          if (p.type !== 'tool_result') continue;
+          store.progress.delete(p.data.tool_call_id);
+          const owner = store.callOwner(p.data.tool_call_id);
+          this.chat.schedule(owner ? owner.id : null);
+        }
+      } else this.chat.schedule(msg.id);
     } else if (m.type === 'run_complete') {
       const sid = (d as { session_id?: string }).session_id;
       if (!sid) return;
@@ -191,6 +220,77 @@ export class MashApp {
       }
       // A follow-up may already have started: let crush say.
       setTimeout(() => void this.refreshSession(m.ws, sid), 800);
+    }
+  }
+
+  /**
+   * A running command's output so far (crush sends all of it each time,
+   * up to its last 64 KiB). Only its text is updated, not the message.
+   */
+  private onProgress(ws: string, p: { session_id?: string; tool_call_id?: string; output?: string }): void {
+    const store = this.store;
+    if (!p.tool_call_id || !p.session_id || !store.isCur(ws, p.session_id) || store.results.has(p.tool_call_id)) return;
+    const first = !store.progress.has(p.tool_call_id);
+    store.progress.set(p.tool_call_id, p.output || '');
+    const node = this.ui.messages.querySelector<HTMLElement>(`.tool[data-call="${CSS.escape(p.tool_call_id)}"]`);
+    const pre = node?.querySelector<HTMLElement>('.t-live');
+    if (pre && !first) {
+      const atEnd = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 24;
+      pre.textContent = p.output || '';
+      if (atEnd) pre.scrollTop = pre.scrollHeight;
+      return;
+    }
+    const msgId = node?.closest<HTMLElement>('[data-id]')?.dataset.id;
+    if (msgId) this.chat.schedule(msgId);
+  }
+
+  /** Errors and sign-in requests from the agent, shown as a banner. */
+  private onAgentEvent(ws: string, e: AgentEvent): void {
+    const store = this.store;
+    if (store.cur?.ws !== ws) return;
+    if (e.session_id && !store.isCur(ws, e.session_id) && !Store.isChild(e.session_id)) {
+      // Another chat's trouble: a note, not a banner.
+      if (e.type === 'error' && e.error) this.toast(`${e.session_title || 'Another chat'}: ${e.error}`, true);
+      return;
+    }
+    const b = this.ui.banner;
+    const show = (text: string, link?: { href: string; label: string }): void => {
+      b.replaceChildren();
+      b.insertAdjacentHTML('beforeend', ICON.alert);
+      b.append(el('span', 'banner-text', text));
+      if (link && /^https:\/\//.test(link.href)) {
+        const a = el('a', 'text-btn', link.label);
+        a.href = link.href;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        b.append(a);
+      }
+      const x = el('button', 'icon-btn small');
+      x.type = 'button';
+      x.innerHTML = ICON.close;
+      x.title = 'Dismiss';
+      x.onclick = () => (b.hidden = true);
+      b.append(x);
+      b.hidden = false;
+    };
+    switch (e.type) {
+      case 'error':
+        if (e.error) show(e.error);
+        break;
+      case 're_authenticate':
+        show(`${e.provider_id || 'The provider'} needs you to sign in again: run crush in a terminal to do it.`);
+        break;
+      case 'aws_sso_auth':
+        if (e.aws_sso_url) show('AWS SSO sign-in needed.', { href: e.aws_sso_url, label: 'Open the sign-in page' });
+        else show('AWS SSO sign-in needed' + (e.aws_sso_command ? `: ${e.aws_sso_command}` : '.'));
+        break;
+      case 'aws_sso_auth_result':
+        if (e.error) show('AWS SSO sign-in failed: ' + e.error);
+        else {
+          b.hidden = true;
+          this.toast('Signed in to AWS');
+        }
+        break;
     }
   }
 
@@ -274,6 +374,7 @@ export class MashApp {
     }
     store.msgs.clear();
     store.results.clear();
+    store.progress.clear();
     this.chat.clear();
     this.sidebar.render();
     this.header.render();
@@ -282,18 +383,24 @@ export class MashApp {
     this.queue.reset();
     void this.queue.load();
     this.procs.reset();
+    this.ui.banner.hidden = true;
+    this.todos.render();
     this.prompts.render();
     this.attention.update();
     void this.loadMessages();
     if (Store.isChild(sid)) void this.subagents.fetch(sid);
     void this.models.load();
     this.composer.opened(ws, sid);
+    this.renderChatState();
+    if (this.pwa.sharing && !Store.isChild(sid)) void this.pwa.takeShare();
     if (closeDrawer) this.ui.setDrawer(false);
   }
 
   /** The header, the composer and the typing dots: what a session's state changes. */
   renderChatState(): void {
     this.header.render();
+    this.todos.render();
+    void this.pwa.keepAwake(!!this.store.current()?.is_busy);
     this.composer.render();
     this.chat.renderTyping();
   }
