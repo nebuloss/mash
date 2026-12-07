@@ -631,6 +631,14 @@
         wrap.append(card);
         return wrap;
       }
+      // A subagent's report reaches the main agent as a message of its own.
+      const reports = parts.filter((p) => p.type === "sub_agent_report");
+      if (reports.length) {
+        wrap.className = "msg assistant";
+        for (const p of reports) wrap.append(reportNode(p.data));
+        wrap.append(el("div", "msg-meta", timeOf(m.created_at)));
+        return wrap;
+      }
       for (const p of parts) {
         if (p.type === "text" && p.data.text) {
           const b = el("div", "bubble");
@@ -879,7 +887,10 @@
 
   function reportNode(r) {
     const d = el("div", "report" + (r.failed ? " failed" : ""));
-    d.append(el("div", "r-head", `${r.failed ? "✗" : "↳"} ${r.label || "subagent"} reported${r.model ? " · " + r.model : ""}`));
+    const head = el("div", "r-head");
+    head.innerHTML = r.failed ? ICON.alert : ICON.botSm;
+    head.append(document.createTextNode(`${r.label || "Subagent"} ${r.failed ? "failed" : "reported"}${r.model ? " · " + r.model : ""}`));
+    d.append(head);
     d.append(mdNode(r.output || ""));
     return d;
   }
