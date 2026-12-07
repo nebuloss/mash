@@ -171,6 +171,10 @@ export class Keyboard {
       app.ui.setDrawer(false);
       return;
     }
+    if (app.newSub.current()) {
+      app.newSub.cancel();
+      return;
+    }
     const what = app.stopper.running();
     if (what.length && !e.repeat) {
       e.preventDefault();

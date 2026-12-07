@@ -191,6 +191,8 @@ export class ChatView {
         <p>Start <code>crush</code> in a project on the machine. Sessions show up here by themselves.</p>`;
     } else if (!store.workspaces.length) {
       html = '<h2>No project open</h2><p>Open crush in a project to see its sessions here.</p>';
+    } else if (store.cur && this.app.newSub.current()) {
+      html = this.app.newSub.emptyHTML();
     } else if (!store.cur) {
       html = '<h2>Pick a session</h2><p>Or start one with <b>+</b> next to a project.</p>';
     } else if (!store.msgs.size) {

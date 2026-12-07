@@ -98,6 +98,10 @@
             <input id="files" type="file" multiple hidden>
           </label>
           <textarea id="input" rows="1" placeholder="Message the agent · / commands · ! shell" enterkeyhint="send" autocomplete="off"></textarea>
+          <div id="sub-opts" class="sub-opts" hidden>
+            <button id="sub-access" class="model-chip" type="button" title="Whether the subagent may edit files"><span></span><svg class="icon drop-icon" viewBox="0 0 24 24"><path d="M7 14l5-5 5 5z"/></svg></button>
+            <button id="sub-model" class="model-chip" type="button" title="The subagent's model"><span></span><svg class="icon drop-icon" viewBox="0 0 24 24"><path d="M7 14l5-5 5 5z"/></svg></button>
+          </div>
           <button id="mode" class="model-chip mode-chip" type="button" title="Permission mode of this project" hidden>
             <svg class="icon mode-icon" viewBox="0 0 24 24"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/></svg>
             <span id="mode-name"></span>

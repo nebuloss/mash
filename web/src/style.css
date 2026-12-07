@@ -841,3 +841,7 @@ body.drag-select, body.drag-select * { cursor: ns-resize !important; }
   .ctx-compact-label, .status .chip-status { display: none; }
   .ctx-compact { padding: 0 6px; }
 }
+.sub-opts { display: contents; }
+.sub-opts[hidden] { display: none; }
+.tree-row.draft .label { font-style: italic; }
+.ctx-menu { max-height: 70vh; overflow-y: auto; }

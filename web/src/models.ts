@@ -52,6 +52,7 @@ export class ModelPicker {
     const { store, ui } = this.app;
     const show = !!(store.cur && !Store.isChild(store.cur.sid) && store.model);
     ui.model.hidden = !show;
+    this.app.newSub.renderChips();
     if (show && store.model) ui.modelName.textContent = ModelPicker.label(store.model);
   }
 

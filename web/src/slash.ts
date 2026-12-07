@@ -23,6 +23,7 @@ export class SlashMenu {
     if (c && Date.now() - c.at < 60000) return c.list;
     const list = await this.app.api.get<Command[]>(`/api/ws/${ws}/commands`);
     list.splice(1, 0, { kind: 'builtin', id: 'rename', name: 'rename', description: 'Rename this chat' });
+    list.push({ kind: 'builtin', id: 'subagent', name: 'subagent', description: 'Start a subagent from this chat, with a task you write' });
     list.push({ kind: 'builtin', id: 'files', name: 'files', description: 'Files this chat changed, with diffs' });
     list.push({ kind: 'builtin', id: 'health', name: 'health', description: 'Language servers and MCP servers of this project' });
     list.splice(2, 0, { kind: 'builtin', id: 'note', name: 'note', description: 'Leave the agent a note for its next turn, without starting one' });
@@ -140,6 +141,7 @@ export class SlashMenu {
       if (c.id === 'new') void app.newSession(cur.ws);
       else if (c.id === 'model') setTimeout(() => void app.models.open(), 0);
       else if (c.id === 'rename') app.startRename();
+      else if (c.id === 'subagent') app.newSub.open(cur.ws, cur.sid);
       else if (c.id === 'files') void app.files.open(cur.ws, cur.sid);
       else if (c.id === 'health') app.health.open(cur.ws);
       else if (c.id === 'note') app.dialogs.askFields('/note', 'The agent reads it at the start of its next turn; nothing runs now.', [{ id: 'text', label: 'Note', required: true }], (v) => void app.composer.note(v.text || ''));

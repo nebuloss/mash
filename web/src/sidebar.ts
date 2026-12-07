@@ -103,13 +103,22 @@ export class Sidebar {
       const important = s.is_busy || viewed.includes(s.id) || watching || kids.some((k) => k.is_busy);
       if (shown >= limit && !important) continue;
       shown++;
-      const open = this.unfolded(s, kids, watching);
+      const d = this.app.newSub.current();
+      const drafting = !!d && d.ws === w.id && d.parent === s.id;
+      const open = this.unfolded(s, kids, watching) || drafting;
       group.append(this.chatRow(w.id, s, viewed, kids, open));
       this.index.set('c:' + s.id, { kind: 'c', ws: w.id, s, kids: kids.length, open });
       for (const k of kids) this.index.set('s:' + k.id, { kind: 's', ws: w.id, s: k, parent: s.id });
       if (open) {
         const sub = el('div', 'tree-group');
         for (const k of kids) sub.append(this.subRow(w.id, k));
+        if (drafting) {
+          const row = el('div', 'tree-row sub-row state active draft');
+          row.insertAdjacentHTML('beforeend', ICON.botSm);
+          row.append(el('span', 'label', 'New subagent'));
+          row.title = 'A subagent you are writing the task of';
+          sub.append(row);
+        }
         group.append(sub);
       }
     }
@@ -392,6 +401,7 @@ export class Sidebar {
           .then(() => Toaster.show('Compacting…'), (e: Error) => Toaster.show(e.message, true)),
       },
       { icon: 'file', label: 'Files changed…', run: () => void app.files.open(ws, s.id) },
+      { icon: 'bot', label: 'New subagent…', run: () => app.newSub.open(ws, s.id) },
     ];
     if (app.stopper.running(ws, s.id).length) {
       items.push({

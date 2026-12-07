@@ -145,7 +145,8 @@ export class Composer {
     ui.chips.hidden = child;
     ui.stop.hidden = !what.length || child;
     ui.stop.title = app.stopper.title(what);
-    ui.input.placeholder = s?.is_busy ? (Ui.narrow() ? 'Queue a message' : 'Queue a message for the agent') : Ui.narrow() ? 'Message · / · !' : 'Message the agent · / commands · ! shell';
+    const draft = app.newSub.current();
+    ui.input.placeholder = draft ? (Ui.narrow() ? 'The task' : 'The task for the subagent: what to do, and what to report') : s?.is_busy ? (Ui.narrow() ? 'Queue a message' : 'Queue a message for the agent') : Ui.narrow() ? 'Message · / · !' : 'Message the agent · / commands · ! shell';
     this.updateSend();
   }
 
@@ -296,12 +297,15 @@ export class Composer {
     const text = app.ui.input.value.trim();
     if (!text && !this.pending.length && !this.skills.length) return;
     const { ws, sid } = cur;
+    const draft = app.newSub.current();
     const note = /^\/note\s+([\s\S]+)$/.exec(text);
-    if (note && !this.pending.length && !this.skills.length) {
+    if (draft) {
+      if (!text) return;
+    } else if (note && !this.pending.length && !this.skills.length) {
       if (await this.note(note[1] || '')) this.clearText(ws, sid);
       return;
     }
-    if (text.startsWith('!') && text.length > 1 && !this.pending.length && !this.skills.length) {
+    if (!draft && text.startsWith('!') && text.length > 1 && !this.pending.length && !this.skills.length) {
       await this.runShell(ws, sid, text.slice(1).trim());
       return;
     }
@@ -312,7 +316,9 @@ export class Composer {
     const skills = this.skills.slice();
     const fd = new FormData();
     skills.forEach((k) => fd.append('skill', k.id));
-    fd.append('text', text);
+    // A new subagent's task goes to its chat's agent, to dispatch.
+    fd.append('text', draft ? app.newSub.instruction(text, files.length > 0) : text);
+    const target = draft ? draft.parent : sid;
     files.forEach((p) => fd.append('file', p.file, p.file.name || 'file'));
     for (const [i, p] of files.entries()) {
       const v = await Composer.visionCopy(p.file);
@@ -323,8 +329,9 @@ export class Composer {
     bar.hidden = !files.length;
     fill.style.width = '0';
     try {
-      await app.api.upload(Api.session(ws, sid) + '/send', fd, (f) => (fill.style.width = (100 * f).toFixed(1) + '%'));
+      await app.api.upload(Api.session(ws, target) + '/send', fd, (f) => (fill.style.width = (100 * f).toFixed(1) + '%'));
       this.clearText(ws, sid);
+      if (draft) app.newSub.sent();
       if (this.sendNowAfter) {
         this.sendNowAfter = false;
         void app.queue.sendNow();

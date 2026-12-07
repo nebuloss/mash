@@ -18,6 +18,7 @@ import { TodoStrip } from './todos';
 import { FilesChanged } from './files';
 import { ProjectHealth } from './health';
 import { Pwa } from './pwa';
+import { NewSubagent } from './newsub';
 import { QueueView } from './queue';
 import { Selection } from './selection';
 import { Sidebar } from './sidebar';
@@ -67,6 +68,7 @@ export class MashApp {
   readonly files = new FilesChanged(this);
   readonly health = new ProjectHealth(this);
   readonly pwa = new Pwa(this);
+  readonly newSub = new NewSubagent(this);
   readonly keyboard = new Keyboard(this);
   readonly theme = new Theme(this.ui.theme);
   private readonly live = new LiveStream('/api/events', {
@@ -166,7 +168,11 @@ export class MashApp {
     if (m.type === 'session') {
       const s = d as Session;
       // Merged: the event leaves out what only REST reads say (is_busy).
-      if (Store.isChild(s.id)) store.children.set(s.id, { ...store.children.get(s.id), ...s });
+      if (Store.isChild(s.id)) {
+        const fresh = !store.children.has(s.id);
+        store.children.set(s.id, { ...store.children.get(s.id), ...s });
+        if (fresh && m.op !== 'deleted') this.newSub.seen(m.ws, s.id, s.parent_session_id);
+      }
       if (m.op === 'deleted') {
         const list = store.sessions[m.ws] || [];
         const i = list.findIndex((x) => x.id === s.id);
@@ -363,6 +369,25 @@ export class MashApp {
 
   select(ws: string, sid: string, closeDrawer = true): void {
     const store = this.store;
+    if (NewSubagent.isDraft(sid)) {
+      // A subagent not started yet: an empty chat whose field writes its task.
+      store.cur = { ws, sid };
+      store.msgs.clear();
+      store.results.clear();
+      store.progress.clear();
+      store.model = null;
+      this.chat.clear();
+      this.queue.reset();
+      this.procs.reset();
+      this.ui.banner.hidden = true;
+      this.sidebar.render();
+      this.renderChatState();
+      this.chat.renderEmpty();
+      this.prompts.render();
+      this.composer.opened(ws, sid);
+      if (closeDrawer) this.ui.setDrawer(false);
+      return;
+    }
     store.cur = { ws, sid };
     const key = Store.key(ws, sid);
     store.unread.delete(key);

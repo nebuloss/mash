@@ -19,6 +19,10 @@ export class Header {
     ui.title.onclick = () => app.startRename();
     ui.menu.onclick = () => ui.setDrawer(true);
     ui.back.onclick = () => {
+      if (app.newSub.current()) {
+        app.newSub.cancel();
+        return;
+      }
       const s = app.store.current();
       if (s?.parent_session_id && app.store.cur) app.select(app.store.cur.ws, s.parent_session_id);
     };
@@ -102,6 +106,19 @@ export class Header {
     ui.back.hidden = !child;
     ui.menu.classList.toggle('gone', child);
     ui.subtitle.replaceChildren();
+    const draft = this.app.newSub.titles();
+    if (draft) {
+      ui.title.textContent = draft.title;
+      ui.title.classList.remove('editable');
+      ui.title.title = '';
+      ui.subtitle.textContent = draft.sub;
+      ui.back.hidden = false;
+      ui.menu.classList.add('gone');
+      ui.status.replaceChildren();
+      ui.busybar.hidden = true;
+      this.app.attention.setTitle('New subagent · crush');
+      return;
+    }
     if (child && store.cur) {
       const parent = (store.sessions[store.cur.ws] || []).find((x) => x.id === s?.parent_session_id);
       ui.subtitle.textContent = 'Subagent of ' + (parent?.title || 'the main agent');
