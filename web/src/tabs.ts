@@ -405,16 +405,51 @@ export class Tabs {
       };
       nodes.push(tab);
     });
-    const list = el('div', 'tab-list');
-    list.append(...nodes);
     const all = el('button', 'icon-btn small tabs-close-all') as HTMLButtonElement;
     all.type = 'button';
     all.title = 'Close all tabs';
     all.setAttribute('aria-label', 'Close all tabs');
     all.innerHTML = ICON.closeAll;
     all.onclick = () => this.closeAll();
-    bar.replaceChildren(list, all);
-    list.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    // Split, the strip is split too: the view beside has its tab above it.
+    const mainGroup = el('div', 'tab-group main');
+    const list = el('div', 'tab-list');
+    list.append(...nodes.filter((n) => !n.classList.contains('beside')));
+    mainGroup.append(list);
+    const besideTab = nodes.find((n) => n.classList.contains('beside'));
+    if (besideTab && sv) {
+      const sideGroup = el('div', 'tab-group side');
+      const sideList = el('div', 'tab-list');
+      sideList.append(besideTab);
+      sideGroup.append(sideList);
+      // A tab dropped there replaces the view beside.
+      sideGroup.ondragover = (e) => {
+        if (this.dragged && this.dragged !== sideKey) {
+          e.preventDefault();
+          sideGroup.classList.add('over');
+        }
+      };
+      sideGroup.ondragleave = () => sideGroup.classList.remove('over');
+      sideGroup.ondrop = (e) => {
+        e.preventDefault();
+        sideGroup.classList.remove('over');
+        const k = this.dragged;
+        this.dragged = null;
+        app.ui.dropzones.hidden = true;
+        const t = this.tabs.find((x) => Tabs.key(x.sid, x.path) === k);
+        const ws = t ? this.wsOf(t) : null;
+        if (!t || ws === null || ws === undefined) return;
+        if (k === curKey) app.side.focus();
+        else app.side.show(ws, t.sid);
+      };
+      // The close-all button ends the strip, on whichever side that is.
+      (app.ui.app.classList.contains('side-left') ? mainGroup : sideGroup).append(all);
+      bar.replaceChildren(mainGroup, sideGroup);
+    } else {
+      mainGroup.append(all);
+      bar.replaceChildren(mainGroup);
+    }
+    bar.querySelectorAll('.tab.active, .tab.beside').forEach((t) => t.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
   }
 
   private move(from: string | null, to: string): void {

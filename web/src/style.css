@@ -957,8 +957,8 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
 #projects .chat-row.drop-after { box-shadow: inset 0 -2px 0 var(--primary); }
 
 /* ---- Two views side by side ---- */
-.workarea { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.panes { flex: 1; min-height: 0; display: flex; --side: 45%; }
+.workarea { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; --side: 45%; }
+.panes { flex: 1; min-height: 0; display: flex; }
 .panes > .main { flex: 1; min-width: 0; }
 .splitter { flex: none; width: 5px; cursor: col-resize; background: var(--outline-variant); touch-action: none; }
 .splitter:hover { background: var(--primary); }
@@ -980,7 +980,15 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
 body.resizing, body.resizing * { cursor: col-resize !important; user-select: none; }
 
 /* Tab strip: the tabs scroll, the close-all button stays at the end. */
-.tabs { align-items: flex-end; }
+.tabs { align-items: stretch; padding: 0; }
+.tab-group { display: flex; align-items: flex-end; min-width: 0; padding: 6px 8px 0; }
+.tab-group.main { flex: 1; }
+/* Above the pane beside, as wide as it; the gap is the divider's. */
+.tab-group.side { flex: 0 0 var(--side); margin-left: 5px; border-left: 1px solid var(--outline-variant); box-sizing: border-box; }
+.app.side-left .tab-group.side { order: -1; margin: 0 5px 0 0; border-left: 0; border-right: 1px solid var(--outline-variant); }
+.tab-group.side.over { background: color-mix(in srgb, var(--primary-container) 50%, transparent); }
+.tab-group.side .tab.beside { box-shadow: none; background: var(--surface-container-highest, var(--surface-container-high)); }
+.tab-group.side .tab.beside::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: 0; height: 2px; border-radius: 2px; background: var(--outline); }
 .tab-list { flex: 1; min-width: 0; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
 .tab-list::-webkit-scrollbar { display: none; }
 .tabs-close-all.icon-btn { flex: none; width: 28px; height: 28px; margin: 0 0 3px 6px; }
