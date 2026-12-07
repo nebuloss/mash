@@ -59,7 +59,7 @@ export class ModeSwitch {
   renderChip(): void {
     const { store, ui } = this.app;
     const ws = store.cur?.ws;
-    const show = !!ws && !Store.isChild(store.cur?.sid || '') && !this.app.newSub.current();
+    const show = !!ws && !this.app.projects.home() && !Store.isChild(store.cur?.sid || '') && !this.app.newSub.current();
     ui.mode.hidden = !show;
     if (!show || !ws) return;
     const m = this.get(ws);

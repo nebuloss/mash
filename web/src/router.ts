@@ -101,6 +101,7 @@ export class Router {
 
   /** The path of a view: a project's page, a chat, or a subagent. */
   path(ws: string, sid: string): string {
+    if (ProjectView.isHome(sid)) return '/';
     const project = '/' + encodeURIComponent(this.names().get(ws) || ws);
     if (ProjectView.is(sid)) return project;
     if (NewSubagent.isDraft(sid)) return project + '/' + encodeURIComponent(NewSubagent.parentOf(sid)) + '?new=subagent';
@@ -168,7 +169,7 @@ export class Router {
     this.pending = null;
     this.app.toast('Could not open that link', true);
     history.replaceState(null, '', '/');
-    this.app.openDefault();
+    this.app.projects.openHome(false);
   }
 
   /** Shows a route in a known project, without adding to history. */
@@ -211,7 +212,15 @@ export class Router {
   private follow(r: Route): void {
     this.panelStep = false;
     if (!r.panel) this.app.closeSheet();
-    if (!r.project) return;
+    if (!r.project) {
+      this.applying = true;
+      try {
+        if (!this.app.projects.home()) this.app.projects.openHome(false);
+      } finally {
+        this.applying = false;
+      }
+      return;
+    }
     const ws = this.wsNamed(r.project);
     if (ws) this.show(ws, r);
   }
@@ -255,9 +264,7 @@ export class Router {
     this.panelStep = false;
     const url = this.path(ws, sid);
     if (location.pathname + location.search === url) return;
-    // The first view replaces the bare "/" rather than stacking on it.
-    if (location.pathname === '/') history.replaceState(null, '', url);
-    else history.pushState(null, '', url);
+    history.pushState(null, '', url);
   }
 
   /** A subagent's parent became known: its URL can say where it is. */

@@ -137,7 +137,7 @@ export class MashApp {
       void this.modes.load(w.id);
     }
     for (const id of Object.keys(store.sessions)) if (!store.workspace(id)) delete store.sessions[id];
-    if (store.cur && !store.workspace(store.cur.ws)) {
+    if (store.cur && !ProjectView.isHome(store.cur.sid) && !store.workspace(store.cur.ws)) {
       store.cur = null;
       store.msgs.clear();
       this.chat.clear();
@@ -147,6 +147,7 @@ export class MashApp {
     this.header.render();
     if (!store.cur) this.pickDefault();
     this.chat.renderEmpty();
+    if (this.projects.home()) this.header.render();
   }
 
   private onEvent(m: LiveEvent): void {
@@ -342,46 +343,17 @@ export class MashApp {
     if (!this.store.cur) this.pickDefault();
   }
 
-  openDefault(): void {
-    this.pickDefault();
-  }
-
   /** The default chat: the last one open here, one a terminal shows, else the newest. */
   private pickDefault(): void {
     const store = this.store;
-    if (store.cur) return;
-    let saved: string | null = null;
-    try {
-      saved = sessionStorage.getItem('cur');
-    } catch {
-      saved = null;
-    }
-    saved = saved || Saved.get('cur');
-    if (saved) {
-      const [ws = '', sid = ''] = saved.split('/');
-      if ((store.sessions[ws] || []).some((s) => s.id === sid)) {
-        this.select(ws, sid, false);
-        return;
-      }
-    }
-    for (const w of store.workspaces) {
-      const viewed = Object.values(store.views[w.id] || {});
-      const s = (store.sessions[w.id] || []).find((x) => viewed.includes(x.id));
-      if (s) {
-        this.select(w.id, s.id, false);
-        return;
-      }
-    }
-    let best: { ws: string; s: Session } | null = null;
-    for (const w of store.workspaces) {
-      for (const s of store.sessions[w.id] || []) if (!s.parent_session_id && (!best || s.updated_at > best.s.updated_at)) best = { ws: w.id, s };
-    }
-    if (best) this.select(best.ws, best.s.id, false);
+    if (store.cur || this.router.waiting()) return;
+    // The root URL is the overview of every project.
+    this.projects.openHome(false);
   }
 
   select(ws: string, sid: string, closeDrawer = true): void {
     const store = this.store;
-    if (NewSubagent.isDraft(sid) || ProjectView.is(sid)) {
+    if (NewSubagent.isDraft(sid) || ProjectView.is(sid) || ProjectView.isHome(sid)) {
       // A project's page, or a subagent not started yet: no session's
       // messages, the field writes a new chat or the subagent's task.
       store.cur = { ws, sid };

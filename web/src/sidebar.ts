@@ -92,6 +92,11 @@ export class Sidebar {
       nav.append(box);
     }
     this.renderSelbar();
+    // A page listing chats shows them as they change.
+    if (this.app.projects.page()) {
+      this.app.chat.renderEmpty();
+      this.app.header.render();
+    }
     // One row takes Tab; arrows move from there.
     const entry = nav.querySelector<HTMLElement>('.tree-row.active') || nav.querySelector<HTMLElement>('.tree-row');
     if (entry) entry.tabIndex = 0;

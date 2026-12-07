@@ -130,8 +130,8 @@ export class Composer {
     const app = this.app;
     const ui = app.ui;
     const s = app.store.current();
-    ui.composer.hidden = !app.store.cur;
-    if (!app.store.cur) return;
+    ui.composer.hidden = !app.store.cur || app.projects.home();
+    if (!app.store.cur || app.projects.home()) return;
     const child = !!s?.parent_session_id;
     ui.readonly.hidden = !child;
     ui.readonly.innerHTML = child ? ICON.eye + '<span>Watching a subagent. To steer it, ask the main agent.</span>' : '';

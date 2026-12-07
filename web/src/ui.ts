@@ -37,6 +37,7 @@ export class Ui {
   readonly progress = byId('progress');
   readonly input = byId<HTMLTextAreaElement>('input');
   readonly files = byId<HTMLInputElement>('files');
+  readonly home = byId<HTMLAnchorElement>('home');
   readonly subOpts = byId('sub-opts');
   readonly subAccess = byId<HTMLButtonElement>('sub-access');
   readonly subModel = byId<HTMLButtonElement>('sub-model');

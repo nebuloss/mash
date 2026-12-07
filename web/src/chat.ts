@@ -211,7 +211,7 @@ export class ChatView {
         <p>Start <code>crush</code> in a project on the machine. Sessions show up here by themselves.</p>`;
     } else if (!store.workspaces.length) {
       html = '<h2>No project open</h2><p>Open crush in a project to see its sessions here.</p>';
-    } else if (store.cur && this.app.projects.current()) {
+    } else if (store.cur && this.app.projects.page()) {
       const node = this.app.projects.node();
       e.replaceChildren(...(node ? [node] : []));
       e.hidden = false;
