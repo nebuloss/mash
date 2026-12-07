@@ -140,7 +140,9 @@ func (srv *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case <-ping.C:
-			if _, err := w.Write([]byte(": ping\n\n")); err != nil {
+			// A data event, not an SSE comment: the page needs to see it to
+			// tell a quiet stream from a stalled one.
+			if _, err := w.Write([]byte("data: {\"kind\":\"ping\"}\n\n")); err != nil {
 				return
 			}
 			fl.Flush()

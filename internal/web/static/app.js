@@ -133,13 +133,16 @@
   // ---- Live events ----------------------------------------------------
   let es = null;
   let retry = 1000;
+  let lastData = 0; // When the stream last delivered anything, keep-alives included.
   function connect() {
     if (es) es.close();
+    lastData = Date.now();
     es = new EventSource("/api/events");
     es.onopen = () => {
       retry = 1000;
+      lastData = Date.now();
       setConn(true);
-      if (st.cur) loadMessages(); // Catch up on anything missed.
+      catchUp();
     };
     es.onerror = () => {
       setConn(false);
@@ -151,12 +154,35 @@
       }).catch(() => setTimeout(connect, retry));
     };
     es.onmessage = (e) => {
+      lastData = Date.now();
       let m;
       try { m = JSON.parse(e.data); } catch { return; }
       if (m.kind === "snapshot") onSnapshot(m);
       else if (m.kind === "event") onEvent(m);
     };
   }
+  // Reload what the page shows, after a gap in the stream.
+  function catchUp() {
+    for (const w of st.workspaces) loadSessions(w.id);
+    if (st.cur) loadMessages();
+  }
+
+  // Phones freeze background tabs, and a stream can then stall without
+  // failing. The server sends a keep-alive every 25s: if nothing comes for
+  // longer, or the page is shown again after a while, reconnect.
+  const STALE_MS = 45000;
+  function checkStream() {
+    if ($("login").hidden === false) return;
+    if (!es || es.readyState === EventSource.CLOSED || Date.now() - lastData > STALE_MS) connect();
+  }
+  setInterval(checkStream, 15000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") return;
+    if (!es || es.readyState !== EventSource.OPEN || Date.now() - lastData > STALE_MS) connect();
+    else catchUp();
+  });
+  addEventListener("online", () => connect());
+
   function setConn(on) {
     st.connected = on;
     const c = $("conn");
