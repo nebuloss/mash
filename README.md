@@ -1,4 +1,4 @@
-# crush-web
+# mash
 
 Follow your [crush](https://github.com/charmbracelet/crush) sessions from a
 phone or another computer, and talk to them: messages, photos and any file.
@@ -14,14 +14,14 @@ phone or another computer, and talk to them: messages, photos and any file.
 
 ## How it works
 
-crush-web talks to crush's local server (crush's client/server mode), so it
+mash talks to crush's local server (crush's client/server mode), so it
 sees the same sessions as your terminals. Each uploaded file is saved under
 the project's `.crush/uploads/` and its path is added to your message, so
 the agent can open, unpack or grep it. Images also go to the model directly;
 the page sends a copy resized to 2000px, which providers accept, and keeps
 the original on disk. Small text files are attached as text.
 
-crush-web only watches crush while a page is open, and lets go shortly after
+mash only watches crush while a page is open, and lets go shortly after
 the last one closes, so crush can still close projects and stop its server.
 
 ## Setup
@@ -34,16 +34,16 @@ the last one closes, so crush can still close projects and stop its server.
 
    Crush sessions started afterwards run through one local server.
 
-2. Install and start crush-web as a user service:
+2. Install and start mash as a user service:
 
    ```sh
-   install -Dm755 crush-web ~/.local/bin/crush-web
-   install -Dm644 deploy/crush-web.service ~/.config/systemd/user/crush-web.service
-   systemctl --user daemon-reload && systemctl --user enable --now crush-web
+   install -Dm755 mash ~/.local/bin/mash
+   install -Dm644 deploy/mash.service ~/.config/systemd/user/mash.service
+   systemctl --user daemon-reload && systemctl --user enable --now mash
    loginctl enable-linger "$USER"
    ```
 
-3. Sign a device in: in crush type `!crush-web` (or run `crush-web` in a
+3. Sign a device in: in crush type `!mash` (or run `mash` in a
    terminal), then scan the QR code or open the link. A link works once, for
    15 minutes; the device then stays signed in for a year.
 
@@ -52,14 +52,14 @@ the last one closes, so crush can still close projects and stop its server.
 The page can make your agents do anything they can do, so treat it like a
 shell on the machine. It listens on port 8795 of every interface and refuses
 everything without a login. There are no passwords: only a one-time link
-from the machine itself signs a device in. `crush-web logout-all` signs
+from the machine itself signs a device in. `mash logout-all` signs
 every device out. Put it behind HTTPS (a reverse proxy, with
-`CRUSH_WEB_URL` set) before exposing it beyond your LAN.
+`MASH_URL` set) before exposing it beyond your LAN.
 
 ## From scripts
 
 ```sh
-crush-web token   # prints the API token and a curl example
+mash token   # prints the API token and a curl example
 curl -H "Authorization: Bearer $TOKEN" -F text='build failed' -F file=@build.log \
   http://<host>:8795/api/ws/<workspace>/sessions/<session>/send
 ```
@@ -67,7 +67,7 @@ curl -H "Authorization: Bearer $TOKEN" -F text='build failed' -F file=@build.log
 ## Building
 
 ```sh
-go build -o crush-web .
+go build -o mash .
 ```
 
 The page has no build step: plain HTML, CSS and JavaScript embedded in the

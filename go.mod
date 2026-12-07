@@ -1,4 +1,4 @@
-module github.com/nebuloss/crush-web
+module github.com/nebuloss/mash
 
 go 1.24
 

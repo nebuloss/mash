@@ -1,6 +1,6 @@
 {
-  "name": "crush-web",
-  "short_name": "crush",
+  "name": "mash",
+  "short_name": "mash",
   "description": "Follow and talk to your crush sessions",
   "start_url": "/",
   "scope": "/",

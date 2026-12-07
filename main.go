@@ -1,13 +1,13 @@
-// Command crush-web serves the crush sessions of this machine as a web
+// Command mash serves the crush sessions of this machine as a web
 // app, so they can be followed and fed messages and files from a phone or
 // another computer.
 //
-//	crush-web            print the URL, a one-time login link and its QR code
-//	crush-web serve      run the server
-//	crush-web token      print the API token for curl and scripts
-//	crush-web logout-all sign every device out
+//	mash            print the URL, a one-time login link and its QR code
+//	mash serve      run the server
+//	mash token      print the API token for curl and scripts
+//	mash logout-all sign every device out
 //
-// Inside crush, type `!crush-web` to get the link and QR code in the chat.
+// Inside crush, type `!mash` to get the link and QR code in the chat.
 package main
 
 import (
@@ -25,10 +25,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/nebuloss/crush-web/internal/crush"
-	"github.com/nebuloss/crush-web/internal/hub"
-	"github.com/nebuloss/crush-web/internal/qrterm"
-	"github.com/nebuloss/crush-web/internal/web"
+	"github.com/nebuloss/mash/internal/crush"
+	"github.com/nebuloss/mash/internal/hub"
+	"github.com/nebuloss/mash/internal/qrterm"
+	"github.com/nebuloss/mash/internal/web"
 )
 
 var version = "dev"
@@ -50,45 +50,45 @@ func main() {
 	case "logout-all":
 		err = runLogoutAll(args)
 	case "version":
-		fmt.Println("crush-web", version)
+		fmt.Println("mash", version)
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 	default:
 		err = fmt.Errorf("unknown command %q\n\n%s", cmd, usage)
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "crush-web:", err)
+		fmt.Fprintln(os.Stderr, "mash:", err)
 		os.Exit(1)
 	}
 }
 
-const usage = `crush-web serves this machine's crush sessions as a web app.
+const usage = `mash serves this machine's crush sessions as a web app.
 
-  crush-web             print the URL, a one-time login link and its QR code
-  crush-web serve       run the server (flags: -listen, -url, -socket, -data, -max-upload)
-  crush-web token       print the API token for curl and scripts
-  crush-web logout-all  sign every device out
-  crush-web version
+  mash             print the URL, a one-time login link and its QR code
+  mash serve       run the server (flags: -listen, -url, -socket, -data, -max-upload)
+  mash token       print the API token for curl and scripts
+  mash logout-all  sign every device out
+  mash version
 
-Inside crush, type !crush-web to get the link and QR code in the chat.
+Inside crush, type !mash to get the link and QR code in the chat.
 `
 
 func defaultDataDir() string {
-	if d := os.Getenv("CRUSH_WEB_DATA"); d != "" {
+	if d := os.Getenv("MASH_DATA"); d != "" {
 		return d
 	}
 	if d := os.Getenv("XDG_DATA_HOME"); d != "" {
-		return filepath.Join(d, "crush-web")
+		return filepath.Join(d, "mash")
 	}
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".local", "share", "crush-web")
+	return filepath.Join(home, ".local", "share", "mash")
 }
 
 func runServe(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
-	listen := fs.String("listen", envOr("CRUSH_WEB_LISTEN", ":8795"), "address to listen on")
-	publicURL := fs.String("url", os.Getenv("CRUSH_WEB_URL"), "URL devices use to reach this server (default: http://<LAN address>:<port>)")
-	socket := fs.String("socket", envOr("CRUSH_WEB_SOCKET", crush.DefaultSocket()), "crush server socket")
+	listen := fs.String("listen", envOr("MASH_LISTEN", ":8795"), "address to listen on")
+	publicURL := fs.String("url", os.Getenv("MASH_URL"), "URL devices use to reach this server (default: http://<LAN address>:<port>)")
+	socket := fs.String("socket", envOr("MASH_SOCKET", crush.DefaultSocket()), "crush server socket")
 	dataDir := fs.String("data", defaultDataDir(), "data directory for secrets")
 	maxUpload := fs.Int64("max-upload", 2<<30, "largest upload in bytes")
 	debug := fs.Bool("debug", false, "debug logging")
@@ -116,7 +116,7 @@ func runServe(args []string) error {
 		base = guessURL(ln.Addr().(*net.TCPAddr).Port)
 	}
 	base = strings.TrimRight(base, "/")
-	// `crush-web` reads this to print links, so it needs no flags of its own.
+	// `mash` reads this to print links, so it needs no flags of its own.
 	if err := os.WriteFile(filepath.Join(*dataDir, "url"), []byte(base+"\n"), 0o600); err != nil {
 		return err
 	}
@@ -145,7 +145,7 @@ func runServe(args []string) error {
 		ReadHeaderTimeout: 15 * time.Second,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
-	slog.Info("crush-web listening", "listen", ln.Addr().String(), "url", base, "crush", *socket, "version", version)
+	slog.Info("mash listening", "listen", ln.Addr().String(), "url", base, "crush", *socket, "version", version)
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
 	select {
@@ -177,13 +177,13 @@ func guessURL(port int) string {
 func serverURL(store web.Store) (string, error) {
 	b, err := os.ReadFile(filepath.Join(store.Dir, "url"))
 	if err != nil {
-		return "", errors.New("crush-web serve has never run here (start it: systemctl --user start crush-web)")
+		return "", errors.New("mash serve has never run here (start it: systemctl --user start mash)")
 	}
 	base := strings.TrimSpace(string(b))
 	cl := http.Client{Timeout: 2 * time.Second}
 	resp, err := cl.Get(base + "/healthz")
 	if err != nil {
-		return base, fmt.Errorf("crush-web is not answering at %s (systemctl --user status crush-web)", base)
+		return base, fmt.Errorf("mash is not answering at %s (systemctl --user status mash)", base)
 	}
 	resp.Body.Close()
 	return base, nil
@@ -205,7 +205,7 @@ func runLink(args []string) error {
 		return err
 	}
 	link := base + "/login?code=" + code
-	fmt.Printf("crush-web  %s\n\n", base)
+	fmt.Printf("mash  %s\n\n", base)
 	if !*noQR {
 		s, err := qrterm.Render(link)
 		if err != nil {
@@ -242,7 +242,7 @@ func runLogoutAll(args []string) error {
 	if err := (web.Store{Dir: *dataDir}).RotateCookieKey(); err != nil {
 		return err
 	}
-	fmt.Println("Every device is signed out. Run crush-web for a new login link.")
+	fmt.Println("Every device is signed out. Run mash for a new login link.")
 	return nil
 }
 

@@ -1,10 +1,10 @@
 // Package hub relays crush's workspace events to connected browsers.
 //
-// Watching a workspace's event stream attaches crush-web to it as a client,
+// Watching a workspace's event stream attaches mash to it as a client,
 // and crush keeps a workspace open while any client is attached. So the hub
 // only watches while at least one browser is connected, and gives its claims
 // back shortly after the last one leaves: crush can then close projects and
-// stop its server as it would without crush-web.
+// stop its server as it would without mash.
 package hub
 
 import (
@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nebuloss/crush-web/internal/crush"
+	"github.com/nebuloss/mash/internal/crush"
 )
 
 const (
@@ -65,7 +65,7 @@ func New(c *crush.Client) *Hub {
 	}
 }
 
-// ClientID is the id crush-web uses as a crush client.
+// ClientID is the id mash uses as a crush client.
 func (h *Hub) ClientID() string { return h.clientID }
 
 // Subscribe registers a browser. The returned feed starts with a snapshot
@@ -187,7 +187,7 @@ func (h *Hub) poll(ctx context.Context) {
 	}
 }
 
-// stopAll ends every stream and gives crush-web's claims back to crush.
+// stopAll ends every stream and gives mash's claims back to crush.
 func (h *Hub) stopAll() {
 	h.mu.Lock()
 	had := len(h.streams) > 0
@@ -274,7 +274,7 @@ func (h *Hub) handle(ws string, raw json.RawMessage) {
 			return
 		}
 	case "lsp_event", "mcp_event", "skills_event", "config_changed", "update_available", "host_theme":
-		return // Not shown in crush-web.
+		return // Not shown in mash.
 	}
 	b, err := json.Marshal(Out{Kind: "event", WS: ws, Type: ev.Type, Op: ev.Payload.Type, Data: data})
 	if err != nil {

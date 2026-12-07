@@ -15,7 +15,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/nebuloss/crush-web/internal/crush"
+	"github.com/nebuloss/mash/internal/crush"
 )
 
 // Limits on what is handed to the model directly. Every file is saved to
@@ -272,7 +272,7 @@ func buildPrompt(text string, files []saved) string {
 	if text != "" {
 		b.WriteString("\n\n")
 	}
-	b.WriteString("Files sent from crush-web, saved on this machine:\n")
+	b.WriteString("Files sent from mash, saved on this machine:\n")
 	for _, f := range files {
 		fmt.Fprintf(&b, "- `%s` (%s, %s", f.Path, f.Mime, humanSize(f.Size))
 		switch f.Attached {

@@ -1,4 +1,4 @@
-// Package web serves crush-web's page and its API.
+// Package web serves mash's page and its API.
 package web
 
 import (
@@ -15,14 +15,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nebuloss/crush-web/internal/crush"
-	"github.com/nebuloss/crush-web/internal/hub"
+	"github.com/nebuloss/mash/internal/crush"
+	"github.com/nebuloss/mash/internal/hub"
 )
 
 //go:embed static
 var staticFS embed.FS
 
-// Server is crush-web's HTTP handler.
+// Server is mash's HTTP handler.
 type Server struct {
 	crush     *crush.Client
 	hub       *hub.Hub

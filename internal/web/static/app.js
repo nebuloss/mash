@@ -1,4 +1,4 @@
-// crush-web: follow crush sessions and talk to them from any device.
+// mash: follow crush sessions and talk to them from any device.
 "use strict";
 
 (() => {
@@ -42,7 +42,7 @@
     const res = await fetch(path, {
       credentials: "same-origin",
       ...opts,
-      headers: { "X-Crush-Web": "1", ...(opts.headers || {}) },
+      headers: { "X-Mash": "1", ...(opts.headers || {}) },
     });
     if (res.status === 401) {
       showLogin();
@@ -338,11 +338,11 @@
   function renderHeader() {
     const s = curSession();
     const w = st.cur && st.workspaces.find((x) => x.id === st.cur.ws);
-    $("title").textContent = s ? s.title || "New Session" : "crush-web";
+    $("title").textContent = s ? s.title || "New Session" : "mash";
     $("subtitle").textContent = w
       ? w.path + (s && s.prompt_tokens ? `  ·  ${tokens(s.prompt_tokens + s.completion_tokens)} tokens` : "")
       : "";
-    document.title = s ? `${s.title || "Session"} · crush` : "crush-web";
+    document.title = s ? `${s.title || "Session"} · crush` : "mash";
     const status = $("status");
     status.replaceChildren();
     if (s && s.is_busy) {
@@ -757,7 +757,7 @@
       await new Promise((resolve, reject) => {
         const x = new XMLHttpRequest();
         x.open("POST", `/api/ws/${ws}/sessions/${sid}/send`);
-        x.setRequestHeader("X-Crush-Web", "1");
+        x.setRequestHeader("X-Mash", "1");
         x.upload.onprogress = (e) => { if (e.lengthComputable) bar.firstElementChild.style.width = (100 * e.loaded / e.total).toFixed(1) + "%"; };
         x.onload = () => {
           if (x.status === 401) { showLogin(); return reject(new Error("not signed in")); }

@@ -2,7 +2,7 @@
 //
 // Crush runs its agents in a background server when
 // options.experimental.client_server is on; every TUI is a client of it. This
-// package is a small client for the parts of its /v1 API that crush-web
+// package is a small client for the parts of its /v1 API that mash
 // needs: workspaces, sessions, messages, sending prompts and the per-workspace
 // event stream.
 package crush

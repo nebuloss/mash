@@ -16,20 +16,20 @@ import (
 	"time"
 )
 
-// Login works without passwords. `crush-web` (run on the machine, by the
+// Login works without passwords. `mash` (run on the machine, by the
 // same user) writes a one-time code into the data directory and prints a
 // link and QR code carrying it. Opening the link exchanges the code for a
 // signed, long-lived cookie. Machines that send files with curl use the
 // API token instead.
 
 const (
-	cookieName   = "crushweb"
+	cookieName   = "mash"
 	cookieMaxAge = 365 * 24 * time.Hour
 	codeTTL      = 15 * time.Minute
-	csrfHeader   = "X-Crush-Web"
+	csrfHeader   = "X-Mash"
 )
 
-// Store holds crush-web's secrets in its data directory.
+// Store holds mash's secrets in its data directory.
 type Store struct{ Dir string }
 
 func (s Store) codesDir() string { return filepath.Join(s.Dir, "codes") }
@@ -117,7 +117,7 @@ func (s Store) PruneCodes() {
 
 func sign(key []byte, exp int64) string {
 	m := hmac.New(sha256.New, key)
-	fmt.Fprintf(m, "crush-web session %d", exp)
+	fmt.Fprintf(m, "mash session %d", exp)
 	return hex.EncodeToString(m.Sum(nil))
 }
 
@@ -177,7 +177,7 @@ func (srv *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		how := srv.authed(r)
 		if how == "" {
-			httpError(w, http.StatusUnauthorized, "not logged in: run crush-web on the machine and open the link it prints")
+			httpError(w, http.StatusUnauthorized, "not logged in: run mash on the machine and open the link it prints")
 			return
 		}
 		if how == "cookie" && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get(csrfHeader) == "" {
@@ -208,6 +208,6 @@ func (srv *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 }
 
 const loginFailedHTML = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>crush-web</title><body style="font:16px system-ui;background:#141218;color:#e8e3f0;display:grid;place-items:center;min-height:90vh;text-align:center">
+<title>mash</title><body style="font:16px system-ui;background:#141218;color:#e8e3f0;display:grid;place-items:center;min-height:90vh;text-align:center">
 <div><h2>That login link did not work</h2><p style="opacity:.7">%s</p>
-<p>Run <code>!crush-web</code> in crush (or <code>crush-web</code> in a terminal)<br>for a fresh link or QR code.</p></div>`
+<p>Run <code>!mash</code> in crush (or <code>mash</code> in a terminal)<br>for a fresh link or QR code.</p></div>`

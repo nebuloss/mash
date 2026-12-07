@@ -1,0 +1,20 @@
+# systemd user unit: runs as the user whose crush sessions it serves.
+#
+#   install -Dm644 deploy/mash.service ~/.config/systemd/user/mash.service
+#   systemctl --user daemon-reload && systemctl --user enable --now mash
+#   loginctl enable-linger "$USER"   # keep it running without a login session
+[Unit]
+Description=mash: crush sessions as a web app
+After=network-online.target
+
+[Service]
+ExecStart=%h/.local/bin/mash serve
+Restart=on-failure
+RestartSec=3
+# Set MASH_URL if devices reach this machine by another name or port,
+# e.g. through a reverse proxy.
+#Environment=MASH_URL=https://crush.example.com
+#Environment=MASH_LISTEN=:8795
+
+[Install]
+WantedBy=default.target
