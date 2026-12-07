@@ -70,6 +70,7 @@
     model: null, // the open chat's model: {provider, model, name, reasoning_effort}
     fetchedChild: new Set(),
   };
+  const treeIndex = new Map(); // tree row key -> what it shows, for the keyboard
   const keyOf = (ws, sid) => ws + "/" + sid;
   const isCur = (ws, sid) => st.cur && st.cur.ws === ws && st.cur.sid === sid;
 
@@ -314,6 +315,7 @@
     renderHeader();
     renderComposer();
     renderEmpty();
+    hist.idx = -1;
     loadMessages();
     if (isChild(sid)) fetchChild(sid);
     st.model = null;
@@ -386,19 +388,24 @@
   // The drawer is a tree: project > chats > subagents.
   function renderSidebar() {
     const nav = $("projects");
+    // Re-rendering replaces the rows: keep the keyboard focus on the same one.
+    const focusKey = document.activeElement && document.activeElement.closest && document.activeElement.closest("#projects .tree-row")
+      ? document.activeElement.closest(".tree-row").dataset.key : null;
+    treeIndex.clear();
     nav.replaceChildren();
     for (const w of st.workspaces) {
       const folded = st.folded.has(w.path);
       const box = el("div", "tree-project" + (folded ? " folded" : ""));
       const head = el("div", "tree-row project-row state");
+      head.dataset.key = "p:" + w.id;
+      head.tabIndex = -1;
+      head.setAttribute("role", "treeitem");
+      head.setAttribute("aria-expanded", String(!folded));
+      treeIndex.set(head.dataset.key, { kind: "p", w, folded });
       head.innerHTML = ICON.caret + ICON.folder;
       const name = el("span", "label", base(w.path));
       head.title = w.path;
-      head.onclick = () => {
-        folded ? st.folded.delete(w.path) : st.folded.add(w.path);
-        try { localStorage.setItem("folded", JSON.stringify([...st.folded])); } catch {}
-        renderSidebar();
-      };
+      head.onclick = () => toggleFold(w);
       const add = el("button", "icon-btn add");
       add.type = "button";
       add.title = "New chat in " + base(w.path);
@@ -420,8 +427,10 @@
           const important = s.is_busy || viewed.includes(s.id) || watching || kids.some((k) => k.is_busy);
           if (shown >= limit && !important) continue;
           shown++;
+          const open = !!(kids.length && !st.shutChats.has(s.id) && (watching || st.openChats.has(s.id) || kids.some((k) => k.is_busy)));
           group.append(chatRow(w.id, s, viewed, kids, watching));
-          const open = kids.length && !st.shutChats.has(s.id) && (watching || st.openChats.has(s.id) || kids.some((k) => k.is_busy));
+          treeIndex.set("c:" + s.id, { kind: "c", ws: w.id, s, kids: kids.length, open });
+          for (const k of kids) treeIndex.set("s:" + k.id, { kind: "s", ws: w.id, s: k, parent: s.id });
           if (open) {
             const sub = el("div", "tree-group");
             for (const k of kids) sub.append(subRow(w.id, k));
@@ -439,12 +448,27 @@
       }
       nav.append(box);
     }
+    // One row takes Tab; arrows move from there.
+    const rows = nav.querySelectorAll(".tree-row");
+    const entry = nav.querySelector(".tree-row.active") || rows[0];
+    if (entry) entry.tabIndex = 0;
+    if (focusKey) {
+      const r = nav.querySelector(`.tree-row[data-key="${CSS.escape(focusKey)}"]`);
+      if (r) r.focus({ preventScroll: true });
+    }
+  }
+
+  function toggleFold(w) {
+    st.folded.has(w.path) ? st.folded.delete(w.path) : st.folded.add(w.path);
+    try { localStorage.setItem("folded", JSON.stringify([...st.folded])); } catch {}
+    renderSidebar();
   }
 
   function chatRow(ws, s, viewed, kids, watching) {
     const b = el("div", "tree-row chat-row state" + (isCur(ws, s.id) ? " active" : ""));
-    b.tabIndex = 0;
-    b.setAttribute("role", "button");
+    b.dataset.key = "c:" + s.id;
+    b.tabIndex = -1;
+    b.setAttribute("role", "treeitem");
     if (kids.length) {
       const open = !st.shutChats.has(s.id) && (watching || st.openChats.has(s.id) || kids.some((k) => k.is_busy));
       const t = el("button", "twisty" + (open ? " open" : ""));
@@ -480,15 +504,14 @@
     }
     b.append(el("span", "meta", ago(s.updated_at)));
     b.onclick = () => select(ws, s.id);
-    b.onkeydown = (e) => { if (e.key === "Enter") select(ws, s.id); };
     return b;
   }
 
   function subRow(ws, k) {
     const b = el("div", "tree-row sub-row state" + (isCur(ws, k.id) ? " active" : ""));
-    b.tabIndex = 0;
-    b.setAttribute("role", "button");
-    b.onkeydown = (e) => { if (e.key === "Enter") select(ws, k.id); };
+    b.dataset.key = "s:" + k.id;
+    b.tabIndex = -1;
+    b.setAttribute("role", "treeitem");
     b.insertAdjacentHTML("beforeend", ICON.botSm);
     b.dataset.sid = k.id;
     const label = el("span", "label", k.title || "Subagent");
@@ -1388,6 +1411,33 @@
     }
     pop.hidden = false;
     $("model").classList.add("open");
+    const sel = pop.querySelector(".pop-row.sel .pill.sel") || pop.querySelector(".pop-row.sel .pop-name") || pop.querySelector(".pop-name");
+    if (sel) sel.focus();
+  }
+
+  function modelPopKey(e) {
+    const pop = $("model-pop");
+    const rows = [...pop.querySelectorAll(".pop-row")];
+    const row = document.activeElement.closest(".pop-row");
+    if (!row) return;
+    const ctrls = [...row.querySelectorAll("button")];
+    const ci = ctrls.indexOf(document.activeElement);
+    const ri = rows.indexOf(row);
+    const toRow = (j) => {
+      const r = rows[(j + rows.length) % rows.length];
+      const cs = [...r.querySelectorAll("button")];
+      (cs[Math.min(ci, cs.length - 1)] || cs[0]).focus();
+    };
+    if (e.key === "ArrowDown") toRow(ri + 1);
+    else if (e.key === "ArrowUp") toRow(ri - 1);
+    else if (e.key === "ArrowRight") ctrls[Math.min(ci + 1, ctrls.length - 1)].focus();
+    else if (e.key === "ArrowLeft") ctrls[Math.max(ci - 1, 0)].focus();
+    else if (e.key === "Home") toRow(0);
+    else if (e.key === "End") toRow(rows.length - 1);
+    else if (e.key === "Escape") { closeModelPop(); $("model").focus(); }
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
   }
 
   function closeModelPop() {
@@ -1425,43 +1475,70 @@
     node.addEventListener("touchmove", cancel, { passive: true });
   }
 
+  let menuOpener = null;
   function openMenu(x, y, items) {
     closeMenu();
+    menuOpener = document.activeElement;
     const m = el("div", "ctx-menu");
     m.setAttribute("role", "menu");
     for (const it of items) {
       if (it === "-") { m.append(el("div", "ctx-sep")); continue; }
       const b = el("button", "ctx-item" + (it.danger ? " danger" : ""));
       b.type = "button";
+      b.setAttribute("role", "menuitem");
       b.innerHTML = ICON[it.icon] || "";
-      b.append(el("span", null, it.label));
-      b.onclick = () => { closeMenu(); it.run(); };
+      b.append(el("span", "ctx-label", it.label));
+      if (it.kbd) b.append(el("kbd", null, it.kbd));
+      b.onclick = () => { closeMenu(false); it.run(); };
       m.append(b);
     }
+    m.addEventListener("keydown", (e) => {
+      const items = [...m.querySelectorAll(".ctx-item")];
+      const i = items.indexOf(document.activeElement);
+      const go = (j) => items[(j + items.length) % items.length].focus();
+      if (e.key === "ArrowDown") go(i + 1);
+      else if (e.key === "ArrowUp") go(i - 1);
+      else if (e.key === "Home") go(0);
+      else if (e.key === "End") go(items.length - 1);
+      else if (e.key === "Escape" || e.key === "Tab") closeMenu(true);
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+    });
     document.body.append(m);
     const r = m.getBoundingClientRect();
     m.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 8)) + "px";
     m.style.top = Math.max(8, Math.min(y, innerHeight - r.height - 8)) + "px";
+    const first = m.querySelector(".ctx-item");
+    if (first) first.focus();
   }
-  function closeMenu() { document.querySelectorAll(".ctx-menu").forEach((m) => m.remove()); }
+  function closeMenu(restore) {
+    const had = document.querySelector(".ctx-menu");
+    document.querySelectorAll(".ctx-menu").forEach((m) => m.remove());
+    if (had && restore && menuOpener && menuOpener.isConnected) menuOpener.focus();
+  }
+  function menuAt(node, items) {
+    const r = node.getBoundingClientRect();
+    openMenu(r.left + Math.min(48, r.width / 3), r.bottom - 4, items);
+  }
 
   function chatMenu(ws, s) {
     const items = [
-      { icon: "open", label: "Open", run: () => select(ws, s.id) },
-      { icon: "edit", label: "Rename…", run: () => renameSession(ws, s) },
-      { icon: "tune", label: "Switch model…", run: () => { if (!isCur(ws, s.id)) select(ws, s.id); setTimeout(openModelDialog, 0); } },
+      { icon: "open", label: "Open", kbd: "Enter", run: () => select(ws, s.id) },
+      { icon: "edit", label: "Rename…", kbd: "F2", run: () => renameSession(ws, s) },
+      { icon: "tune", label: "Switch model…", kbd: "Alt+M", run: () => { if (!isCur(ws, s.id)) select(ws, s.id); setTimeout(openModelDialog, 0); } },
       { icon: "compress", label: "Compact (summarize)", run: () => api(`/api/ws/${ws}/sessions/${encodeURIComponent(s.id)}/command`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "builtin", id: "compact" }) }).then(() => toast("Compacting…"), (e) => toast(e.message, true)) },
     ];
-    if (s.is_busy) items.push({ icon: "stop", label: "Stop the agent", run: () => stopSession(ws, s.id) });
+    if (s.is_busy) items.push({ icon: "stop", label: "Stop the agent", kbd: "Esc Esc", run: () => stopSession(ws, s.id) });
     items.push("-", { icon: "copy", label: "Copy title", run: () => copyText(s.title || "") });
-    items.push({ icon: "del", label: "Delete chat…", danger: true, run: () => deleteSession(ws, s) });
+    items.push({ icon: "del", label: "Delete chat…", kbd: "Del", danger: true, run: () => deleteSession(ws, s) });
     return items;
   }
 
   function subMenu(ws, k) {
-    const items = [{ icon: "open", label: "Watch", run: () => select(ws, k.id) }];
+    const items = [{ icon: "open", label: "Watch", kbd: "Enter", run: () => select(ws, k.id) }];
     if (k.is_busy) items.push({ icon: "stop", label: "Stop this subagent", run: () => stopSession(ws, k.id) });
-    items.push({ icon: "edit", label: "Rename…", run: () => renameSession(ws, k) });
+    items.push({ icon: "edit", label: "Rename…", kbd: "F2", run: () => renameSession(ws, k) });
     items.push("-", { icon: "copy", label: "Copy title", run: () => copyText(k.title || "") });
     return items;
   }
@@ -1469,8 +1546,8 @@
   function projectMenu(w) {
     const folded = st.folded.has(w.path);
     return [
-      { icon: "edit", label: "New chat", run: () => newSession(w.id) },
-      { icon: "open", label: folded ? "Unfold" : "Fold", run: () => { folded ? st.folded.delete(w.path) : st.folded.add(w.path); try { localStorage.setItem("folded", JSON.stringify([...st.folded])); } catch {} renderSidebar(); } },
+      { icon: "edit", label: "New chat", kbd: "Alt+N", run: () => newSession(w.id) },
+      { icon: "open", label: folded ? "Unfold" : "Fold", kbd: folded ? "→" : "←", run: () => toggleFold(w) },
       "-",
       { icon: "copy", label: "Copy path", run: () => copyText(w.path) },
     ];
@@ -1505,6 +1582,236 @@
       () => toast("Copied"),
       () => toast("Copying needs HTTPS here"),
     );
+  }
+
+  // ---- Keyboard ---------------------------------------------------------
+  const SHORTCUTS = [
+    ["Anywhere", [
+      ["Type", "Start a message (type anywhere)"],
+      ["/", "Commands"],
+      ["Alt+↑  Alt+↓", "Previous / next chat"],
+      ["Alt+N", "New chat in this project"],
+      ["Alt+M", "Model and effort"],
+      ["Alt+A", "Attach files"],
+      ["F2", "Rename this chat"],
+      ["Ctrl+K", "Go to the session tree"],
+      ["Ctrl+B", "Show / hide the sidebar"],
+      ["PgUp  PgDn  Home  End", "Scroll the chat"],
+      ["Esc Esc", "Stop the agent"],
+      ["?", "This help"],
+    ]],
+    ["Session tree", [
+      ["↑  ↓  Home  End", "Move"],
+      ["→  ←", "Unfold / fold, or go to the parent"],
+      ["Enter", "Open, then write"],
+      ["F2", "Rename"],
+      ["Del", "Delete the chat"],
+      ["Menu  Shift+F10", "More actions"],
+    ]],
+    ["Message", [
+      ["Enter", "Send"],
+      ["Shift+Enter", "New line"],
+      ["↑  ↓", "Earlier messages (on an empty field)"],
+      ["!command", "Run a shell command"],
+    ]],
+    ["Menus and dialogs", [
+      ["↑  ↓  ←  →", "Move (← → pick the effort in the model menu)"],
+      ["Enter", "Choose"],
+      ["Esc", "Close"],
+    ]],
+  ];
+
+  function openHelp() {
+    const box = $("help-body");
+    box.replaceChildren();
+    for (const [group, rows] of SHORTCUTS) {
+      box.append(el("div", "help-group", group));
+      for (const [keys, what] of rows) {
+        const r = el("div", "help-row");
+        const k = el("div", "help-keys");
+        for (const part of keys.split("  ")) k.append(el("kbd", null, part));
+        r.append(k, el("div", "help-what", what));
+        box.append(r);
+      }
+    }
+    showDialog("help-dialog");
+    $("help-close").focus();
+  }
+
+  function scrollChat(dir) {
+    const c = $("chat");
+    c.scrollBy({ top: dir * c.clientHeight * 0.85, behavior: "smooth" });
+  }
+
+  // The chats and subagents in the order the tree shows them.
+  function stepChat(dir) {
+    const rows = [...document.querySelectorAll("#projects .chat-row, #projects .sub-row")];
+    if (!rows.length) return;
+    const curKey = st.cur && (isChild(st.cur.sid) ? "s:" : "c:") + st.cur.sid;
+    let i = rows.findIndex((r) => r.dataset.key === curKey);
+    i = i < 0 ? (dir > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, i + dir));
+    const info = treeIndex.get(rows[i].dataset.key);
+    if (info && !isCur(info.ws, info.s.id)) select(info.ws, info.s.id, false);
+  }
+
+  function focusTree() {
+    if (matchMedia("(max-width: 860px)").matches) setDrawer(true);
+    $("app").classList.remove("sidebar-hidden");
+    const r = document.querySelector("#projects .tree-row.active") || document.querySelector("#projects .tree-row");
+    if (r) r.focus();
+  }
+
+  function toggleSidebar() {
+    if (matchMedia("(max-width: 860px)").matches) return setDrawer(!$("app").classList.contains("drawer-open"));
+    const hidden = $("app").classList.toggle("sidebar-hidden");
+    try { localStorage.setItem("sidebar", hidden ? "hidden" : ""); } catch {}
+  }
+
+  function treeKey(e) {
+    const row = e.target.closest(".tree-row");
+    if (!row || e.target.closest("input")) return;
+    const rows = [...$("projects").querySelectorAll(".tree-row")];
+    const i = rows.indexOf(row);
+    const info = treeIndex.get(row.dataset.key);
+    if (!info) return;
+    const focus = (r) => { if (r) { r.focus(); r.scrollIntoView({ block: "nearest" }); } };
+    const byKey = (k) => $("projects").querySelector(`.tree-row[data-key="${CSS.escape(k)}"]`);
+    const setOpen = (open) => {
+      if (open) { st.openChats.add(info.s.id); st.shutChats.delete(info.s.id); }
+      else { st.shutChats.add(info.s.id); st.openChats.delete(info.s.id); }
+      renderSidebar();
+    };
+    switch (e.key) {
+      case "ArrowDown": focus(rows[i + 1]); break;
+      case "ArrowUp": focus(rows[i - 1]); break;
+      case "Home": focus(rows[0]); break;
+      case "End": focus(rows[rows.length - 1]); break;
+      case "ArrowRight":
+        if (info.kind === "p" && info.folded) toggleFold(info.w);
+        else if (info.kind === "c" && info.kids && !info.open) setOpen(true);
+        else focus(rows[i + 1]);
+        break;
+      case "ArrowLeft":
+        if (info.kind === "p" && !info.folded) toggleFold(info.w);
+        else if (info.kind === "c" && info.open) setOpen(false);
+        else if (info.kind === "s") focus(byKey("c:" + info.parent));
+        else if (info.kind === "c") focus(byKey("p:" + info.ws));
+        break;
+      case "Enter":
+      case " ":
+        if (info.kind === "p") toggleFold(info.w);
+        else { select(info.ws, info.s.id); if (!isChild(info.s.id)) $("input").focus(); }
+        break;
+      case "F2":
+        if (info.kind !== "p") rename(info.ws, info.s);
+        break;
+      case "Delete":
+      case "Backspace":
+        if (info.kind === "c") deleteSession(info.ws, info.s);
+        break;
+      case "ContextMenu":
+        menuAt(row, info.kind === "p" ? projectMenu(info.w) : info.kind === "c" ? chatMenu(info.ws, info.s) : subMenu(info.ws, info.s));
+        break;
+      default:
+        if (e.key === "F10" && e.shiftKey) {
+          menuAt(row, info.kind === "p" ? projectMenu(info.w) : info.kind === "c" ? chatMenu(info.ws, info.s) : subMenu(info.ws, info.s));
+          break;
+        }
+        return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
+  // Up and down on an empty message field go through what was sent here.
+  const hist = { idx: -1, draft: "" };
+  function sentTexts() {
+    return ordered().filter((m) => m.role === "user").map((m) =>
+      (m.parts || []).filter((p) => p.type === "text").map((p) => p.data.text).join("\n")
+        .replace(/\n*Files sent from mash, saved on this machine:[\s\S]*$/, "").trim()).filter(Boolean);
+  }
+  function historyKey(e) {
+    if ((e.key !== "ArrowUp" && e.key !== "ArrowDown") || e.altKey || e.shiftKey || e.ctrlKey || e.metaKey) return false;
+    const input = $("input");
+    const v = input.value;
+    const firstLine = input.selectionStart <= (v.includes("\n") ? v.indexOf("\n") : v.length);
+    const lastLine = input.selectionEnd >= (v.includes("\n") ? v.lastIndexOf("\n") + 1 : 0);
+    const texts = sentTexts();
+    if (e.key === "ArrowUp") {
+      if (!texts.length || !(v === "" || hist.idx >= 0) || !firstLine) return false;
+      if (hist.idx < 0) { hist.draft = v; hist.idx = texts.length; }
+      if (hist.idx > 0) hist.idx--;
+      input.value = texts[hist.idx];
+    } else {
+      if (hist.idx < 0 || !lastLine) return false;
+      hist.idx++;
+      if (hist.idx >= texts.length) { input.value = hist.draft; hist.idx = -1; }
+      else input.value = texts[hist.idx];
+    }
+    e.preventDefault();
+    autoGrow();
+    updateSend();
+    input.setSelectionRange(input.value.length, input.value.length);
+    return true;
+  }
+
+  let lastEsc = 0;
+  function globalKey(e) {
+    const inField = !!e.target.closest("input, textarea, select, [contenteditable]");
+    if (e.key === "Escape") {
+      if (document.querySelector(".ctx-menu")) { closeMenu(true); return; }
+      if (!$("model-pop").hidden) { closeModelPop(); $("model").focus(); return; }
+      if (!$("dialog-scrim").hidden) { closeDialog(); return; }
+      if (slash.open) return; // The field closes it.
+      if ($("app").classList.contains("drawer-open")) { setDrawer(false); return; }
+      const s = curSession();
+      if (s && s.is_busy && !e.repeat) {
+        e.preventDefault();
+        if (Date.now() - lastEsc < 1500) { lastEsc = 0; stopSession(st.cur.ws, st.cur.sid); }
+        else { lastEsc = Date.now(); toast("Press Esc again to stop the agent"); }
+      }
+      return;
+    }
+    if (!$("dialog-scrim").hidden) return; // Dialogs keep their keys.
+    // Alt shortcuts work everywhere, even while typing.
+    if (e.altKey && !e.ctrlKey && !e.metaKey) {
+      switch (e.code) {
+        case "ArrowUp": stepChat(-1); break;
+        case "ArrowDown": stepChat(1); break;
+        case "KeyN": if (st.cur) newSession(st.cur.ws); else if (st.workspaces[0]) newSession(st.workspaces[0].id); break;
+        case "KeyM": closeSlash(); setTimeout(openModelDialog, 0); break;
+        case "KeyA": if (st.cur) $("files").click(); break;
+        default: return;
+      }
+      e.preventDefault();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+      if (e.key === "k") { e.preventDefault(); focusTree(); }
+      else if (e.key === "b") { e.preventDefault(); toggleSidebar(); }
+      return;
+    }
+    if (inField || document.querySelector(".ctx-menu") || !$("model-pop").hidden) return;
+    if (e.target.closest("#projects .tree-row")) return; // The tree has its own keys.
+    switch (e.key) {
+      case "F2": if (st.cur) { e.preventDefault(); startRename(); } return;
+      case "?": e.preventDefault(); openHelp(); return;
+      case "/":
+        if (!st.cur || !$("composer").querySelector(".composer-row") || $("composer").querySelector(".composer-row").hidden) return;
+        e.preventDefault();
+        $("input").focus();
+        $("input").value = "/";
+        updateSlash();
+        return;
+      case "PageUp": case "PageDown": e.preventDefault(); scrollChat(e.key === "PageUp" ? -1 : 1); return;
+      case "Home": e.preventDefault(); $("chat").scrollTo({ top: 0, behavior: "smooth" }); return;
+      case "End": e.preventDefault(); $("chat").scrollTo({ top: $("chat").scrollHeight, behavior: "smooth" }); return;
+    }
+    // Type anywhere: a printable key lands in the message field.
+    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && st.cur && !e.target.closest("button, a, .sub, [role=button]")) {
+      const row = $("composer").querySelector(".composer-row");
+      if (row && !row.hidden && !$("composer").hidden) $("input").focus();
+    }
   }
 
   // ---- Theme ----------------------------------------------------------
@@ -1614,15 +1921,18 @@
       if (argsDone) argsDone(vals);
     });
     $("dialog-scrim").addEventListener("click", (e) => { if (e.target === $("dialog-scrim")) closeDialog(); });
-    addEventListener("keydown", (e) => {
-      if (e.key === "Escape") { closeMenu(); closeModelPop(); if (!$("dialog-scrim").hidden) closeDialog(); }
-      if (e.key === "F2" && st.cur && !e.target.closest("input, textarea")) { e.preventDefault(); startRename(); }
-    });
+    addEventListener("keydown", globalKey);
+    $("projects").addEventListener("keydown", treeKey);
+    $("model-pop").addEventListener("keydown", modelPopKey);
+    $("help-close").onclick = closeDialog;
+    $("help-open").onclick = openHelp;
+    try { if (localStorage.getItem("sidebar") === "hidden" && !matchMedia("(max-width: 860px)").matches) $("app").classList.add("sidebar-hidden"); } catch {}
+    $("input").addEventListener("input", () => { hist.idx = -1; });
     addEventListener("click", (e) => {
-      if (!e.target.closest(".ctx-menu")) closeMenu();
+      if (!e.target.closest(".ctx-menu")) closeMenu(false);
       if (!e.target.closest("#model-pop, #model")) closeModelPop();
     });
-    addEventListener("scroll", closeMenu, true);
+    addEventListener("scroll", () => closeMenu(false), true);
     $("input").addEventListener("blur", () => setTimeout(closeSlash, 150));
     $("scrim").onclick = () => setDrawer(false);
     $("logout").onclick = async () => {
@@ -1644,6 +1954,12 @@
     });
     input.addEventListener("keydown", (e) => {
       if (slashKey(e)) return;
+      if (historyKey(e)) return;
+      if ((e.key === "PageUp" || e.key === "PageDown") && !input.value) {
+        e.preventDefault();
+        scrollChat(e.key === "PageUp" ? -1 : 1);
+        return;
+      }
       // Enter sends on a keyboard; on touch screens it is a new line.
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing && matchMedia("(hover: hover)").matches) {
         e.preventDefault();
