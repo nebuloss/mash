@@ -60,6 +60,7 @@ func (srv *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 	dir := uploadDir(ws)
 	var (
 		text   string
+		skills []string
 		files  []saved
 		vision = map[int][]byte{}
 	)
@@ -88,6 +89,11 @@ func (srv *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			text = string(b)
+		case name == "skill":
+			b, err := io.ReadAll(io.LimitReader(part, 1024))
+			if err == nil && len(b) > 0 {
+				skills = append(skills, string(b))
+			}
 		case name == "file":
 			if err := os.MkdirAll(dir, 0o755); err != nil {
 				cleanup()
@@ -114,7 +120,7 @@ func (srv *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 		_ = part.Close()
 	}
 	text = strings.TrimSpace(text)
-	if text == "" && len(files) == 0 {
+	if text == "" && len(files) == 0 && len(skills) == 0 {
 		httpError(w, http.StatusBadRequest, "nothing to send")
 		return
 	}
@@ -126,6 +132,14 @@ func (srv *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 			files[i].Attached = kind
 			atts = append(atts, *a)
 		}
+	}
+	for _, id := range skills {
+		content, name, err := srv.crush.ReadSkill(r.Context(), ws.ID, id)
+		if err != nil {
+			crushError(w, err)
+			return
+		}
+		atts = append(atts, crush.Attachment{FilePath: name, FileName: name, MimeType: "text/markdown", Content: content})
 	}
 	prompt := buildPrompt(text, files)
 	if err := srv.crush.Send(r.Context(), ws.ID, crush.Prompt{SessionID: sid, Prompt: prompt, Attachments: atts}); err != nil {

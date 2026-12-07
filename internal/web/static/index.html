@@ -47,10 +47,18 @@
         <div class="title-row">
           <button id="title" class="title" type="button" title="Rename this chat">mash</button>
           <input id="title-edit" class="title-edit" type="text" maxlength="200" hidden aria-label="Chat title">
+          <button id="rename" class="icon-btn small" type="button" title="Rename this chat" hidden>
+            <svg class="icon" viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34a.9959.9959 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
+          </button>
         </div>
         <div id="subtitle" class="subtitle"></div>
       </div>
       <div id="status" class="status"></div>
+      <button id="model" class="model-chip" type="button" title="Switch this chat's model" hidden>
+        <svg class="icon" viewBox="0 0 24 24"><path d="M19.5 9.5c-1.03 0-1.9.62-2.29 1.5h-2.92c-.39-.88-1.26-1.5-2.29-1.5s-1.9.62-2.29 1.5H6.79c-.39-.88-1.26-1.5-2.29-1.5C3.12 9.5 2 10.62 2 12s1.12 2.5 2.5 2.5c1.03 0 1.9-.62 2.29-1.5h2.92c.39.88 1.26 1.5 2.29 1.5s1.9-.62 2.29-1.5h2.92c.39.88 1.26 1.5 2.29 1.5 1.38 0 2.5-1.12 2.5-2.5s-1.12-2.5-2.5-2.5z"/></svg>
+        <span id="model-name"></span>
+        <svg class="icon drop-icon" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5z"/></svg>
+      </button>
     </header>
     <div id="busybar" class="linear" hidden><div></div></div>
 
@@ -61,6 +69,7 @@
 
     <form id="composer" class="composer" hidden>
       <div id="readonly" class="readonly-note" hidden></div>
+      <div id="slash" class="slash-menu" role="listbox" hidden></div>
       <div id="chips" class="chips"></div>
       <div id="progress" class="linear determinate" hidden><div></div></div>
       <div class="composer-row">
@@ -69,7 +78,7 @@
             <svg class="icon" viewBox="0 0 24 24"><path d="M16.5 6v11.5c0 2.21-1.79 4-4 4s-4-1.79-4-4V5c0-1.38 1.12-2.5 2.5-2.5s2.5 1.12 2.5 2.5v10.5c0 .55-.45 1-1 1s-1-.45-1-1V6H10v9.5c0 1.38 1.12 2.5 2.5 2.5s2.5-1.12 2.5-2.5V5c0-2.21-1.79-4-4-4S7 2.79 7 5v12.5c0 3.04 2.46 5.5 5.5 5.5s5.5-2.46 5.5-5.5V6h-1.5z"/></svg>
             <input id="files" type="file" multiple hidden>
           </label>
-          <textarea id="input" rows="1" placeholder="Message the agent" enterkeyhint="send" autocomplete="off"></textarea>
+          <textarea id="input" rows="1" placeholder="Message the agent · / commands · ! shell" enterkeyhint="send" autocomplete="off"></textarea>
         </div>
         <button id="stop" class="fab-sm stop" type="button" title="Stop the agent" hidden>
           <svg class="icon" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg>
@@ -83,6 +92,30 @@
 </div>
 
 <div id="drop" class="drop" hidden><div>Drop files to attach</div></div>
+
+<div id="dialog-scrim" class="dialog-scrim" hidden>
+  <div id="model-dialog" class="dialog" role="dialog" aria-labelledby="model-dialog-title" hidden>
+    <h2 id="model-dialog-title">Model for this chat</h2>
+    <div id="model-list" class="model-list"></div>
+    <div id="effort-box" class="effort-box" hidden>
+      <div class="effort-label">Reasoning effort</div>
+      <div id="effort" class="segmented"></div>
+    </div>
+    <div class="dialog-actions">
+      <button id="model-cancel" class="text-btn" type="button">Cancel</button>
+      <button id="model-apply" class="text-btn primary" type="button">Switch</button>
+    </div>
+  </div>
+  <form id="args-dialog" class="dialog" role="dialog" aria-labelledby="args-title" hidden>
+    <h2 id="args-title">Arguments</h2>
+    <p id="args-desc" class="dialog-desc"></p>
+    <div id="args-fields" class="args-fields"></div>
+    <div class="dialog-actions">
+      <button id="args-cancel" class="text-btn" type="button">Cancel</button>
+      <button class="text-btn primary" type="submit">Run</button>
+    </div>
+  </form>
+</div>
 
 <div id="login" class="login" hidden>
   <div class="login-card">

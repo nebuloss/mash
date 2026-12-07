@@ -90,6 +90,13 @@ func New(c *crush.Client, h *hub.Hub, store Store, logins *Logins, maxUpload int
 	srv.mux.HandleFunc("POST /api/ws/{ws}/sessions/{sid}/cancel", srv.requireAuth(srv.handleCancel))
 	srv.mux.HandleFunc("PATCH /api/ws/{ws}/sessions/{sid}", srv.requireAuth(srv.handleRename))
 	srv.mux.HandleFunc("GET /api/ws/{ws}/sessions/{sid}", srv.requireAuth(srv.handleSession))
+	srv.mux.HandleFunc("DELETE /api/ws/{ws}/sessions/{sid}", srv.requireAuth(srv.handleDeleteSession))
+	srv.mux.HandleFunc("GET /api/ws/{ws}/commands", srv.requireAuth(srv.handleCommands))
+	srv.mux.HandleFunc("POST /api/ws/{ws}/sessions/{sid}/command", srv.requireAuth(srv.handleRunCommand))
+	srv.mux.HandleFunc("POST /api/ws/{ws}/sessions/{sid}/shell", srv.requireAuth(srv.handleShell))
+	srv.mux.HandleFunc("GET /api/ws/{ws}/models", srv.requireAuth(srv.handleModels))
+	srv.mux.HandleFunc("GET /api/ws/{ws}/sessions/{sid}/model", srv.requireAuth(srv.handleSessionModel))
+	srv.mux.HandleFunc("POST /api/ws/{ws}/sessions/{sid}/model", srv.requireAuth(srv.handleSetSessionModel))
 
 	srv.mux.HandleFunc("GET /api/logins", srv.requireAuth(srv.handleLogins))
 	srv.mux.HandleFunc("DELETE /api/logins/{id}", srv.requireAuth(srv.handleRemoveLogin))
@@ -317,6 +324,18 @@ func (srv *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, s)
+}
+
+func (srv *Server) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
+	ws, ok := srv.workspace(w, r)
+	if !ok {
+		return
+	}
+	if err := srv.crush.DeleteSession(r.Context(), ws.ID, r.PathValue("sid")); err != nil {
+		crushError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // handleRename changes a session's title. Crush saves every field it is

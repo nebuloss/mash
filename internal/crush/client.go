@@ -32,6 +32,7 @@ var ErrNotRunning = errors.New("crush server is not running")
 type Client struct {
 	socket string
 	http   *http.Client // Bounded calls.
+	long   *http.Client // Calls that run work: shell commands, compaction.
 	stream *http.Client // Event streams, which never time out.
 }
 
@@ -61,6 +62,10 @@ func New(socket string) *Client {
 		socket: socket,
 		http: &http.Client{
 			Timeout:   30 * time.Second,
+			Transport: &http.Transport{DialContext: dial},
+		},
+		long: &http.Client{
+			Timeout:   30 * time.Minute,
 			Transport: &http.Transport{DialContext: dial},
 		},
 		stream: &http.Client{
@@ -117,6 +122,10 @@ func (c *Client) url(path string, q url.Values) string {
 }
 
 func (c *Client) do(ctx context.Context, method, path string, body, out any) error {
+	return c.doWith(c.http, ctx, method, path, body, out)
+}
+
+func (c *Client) doWith(hc *http.Client, ctx context.Context, method, path string, body, out any) error {
 	var rd io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -132,7 +141,7 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := c.http.Do(req)
+	resp, err := hc.Do(req)
 	if err != nil {
 		return wrapDial(err)
 	}
@@ -179,6 +188,95 @@ func (c *Client) Session(ctx context.Context, ws, sid string) (map[string]any, e
 func (c *Client) SaveSession(ctx context.Context, ws, sid string, s map[string]any) (map[string]any, error) {
 	var out map[string]any
 	return out, c.do(ctx, http.MethodPut, "/workspaces/"+url.PathEscape(ws)+"/sessions/"+url.PathEscape(sid), s, &out)
+}
+
+// AgentSession returns a session with its effective model: "model" (the
+// catalog entry) and "model_cfg" (provider, model, reasoning effort).
+func (c *Client) AgentSession(ctx context.Context, ws, sid string) (map[string]any, error) {
+	var s map[string]any
+	return s, c.do(ctx, http.MethodGet, "/workspaces/"+url.PathEscape(ws)+"/agent/sessions/"+url.PathEscape(sid), nil, &s)
+}
+
+// SetSessionModel switches one session to another model.
+func (c *Client) SetSessionModel(ctx context.Context, ws, sid string, model map[string]any) error {
+	return c.do(ctx, http.MethodPost, "/workspaces/"+url.PathEscape(ws)+"/agent/sessions/"+url.PathEscape(sid)+"/model", map[string]any{"model": model}, nil)
+}
+
+// Config returns a workspace's merged configuration. It holds secrets.
+func (c *Client) Config(ctx context.Context, ws string) (map[string]any, error) {
+	var cfg map[string]any
+	return cfg, c.do(ctx, http.MethodGet, "/workspaces/"+url.PathEscape(ws)+"/config", nil, &cfg)
+}
+
+// Providers returns crush's catalog of known providers and their models.
+// It holds secrets.
+func (c *Client) Providers(ctx context.Context, ws string) ([]map[string]any, error) {
+	var ps []map[string]any
+	return ps, c.do(ctx, http.MethodGet, "/workspaces/"+url.PathEscape(ws)+"/providers", nil, &ps)
+}
+
+// Skills lists the skills visible in a workspace.
+func (c *Client) Skills(ctx context.Context, ws string) ([]map[string]any, error) {
+	var ss []map[string]any
+	return ss, c.do(ctx, http.MethodGet, "/workspaces/"+url.PathEscape(ws)+"/skills", nil, &ss)
+}
+
+// ReadSkill returns a skill's SKILL.md and its name.
+func (c *Client) ReadSkill(ctx context.Context, ws, id string) ([]byte, string, error) {
+	var out struct {
+		Content []byte `json:"content"`
+		Result  struct {
+			Name string `json:"name"`
+		} `json:"result"`
+	}
+	err := c.do(ctx, http.MethodPost, "/workspaces/"+url.PathEscape(ws)+"/skills/read", map[string]string{"skill_id": id}, &out)
+	return out.Content, out.Result.Name, err
+}
+
+// MCPPrompts lists the prompts MCP servers offer.
+func (c *Client) MCPPrompts(ctx context.Context, ws string) ([]map[string]any, error) {
+	var ps []map[string]any
+	return ps, c.do(ctx, http.MethodGet, "/workspaces/"+url.PathEscape(ws)+"/mcp/prompts", nil, &ps)
+}
+
+// MCPPrompt expands an MCP prompt with its arguments.
+func (c *Client) MCPPrompt(ctx context.Context, ws, clientID, promptID string, args map[string]string) (string, error) {
+	var out struct {
+		Prompt string `json:"prompt"`
+	}
+	err := c.do(ctx, http.MethodPost, "/workspaces/"+url.PathEscape(ws)+"/mcp/get-prompt",
+		map[string]any{"client_id": clientID, "prompt_id": promptID, "args": args}, &out)
+	return out.Prompt, err
+}
+
+// InitPrompt returns the prompt crush uses to initialize a project.
+func (c *Client) InitPrompt(ctx context.Context, ws string) (string, error) {
+	var out struct {
+		Prompt string `json:"prompt"`
+	}
+	return out.Prompt, c.do(ctx, http.MethodGet, "/workspaces/"+url.PathEscape(ws)+"/project/init-prompt", nil, &out)
+}
+
+// Summarize compacts a session, as crush's /compact does.
+func (c *Client) Summarize(ctx context.Context, ws, sid string) error {
+	return c.doWith(c.long, ctx, http.MethodPost, "/workspaces/"+url.PathEscape(ws)+"/agent/sessions/"+url.PathEscape(sid)+"/summarize", nil, nil)
+}
+
+// Shell runs a command in the workspace without the model, as crush's
+// ! does, and records it in the session.
+func (c *Client) Shell(ctx context.Context, ws, sid, command string) (output string, exitCode int, err error) {
+	var out struct {
+		Output   string `json:"output"`
+		ExitCode int    `json:"exit_code"`
+	}
+	err = c.doWith(c.long, ctx, http.MethodPost, "/workspaces/"+url.PathEscape(ws)+"/agent/sessions/"+url.PathEscape(sid)+"/shell",
+		map[string]any{"command": command, "session_id": sid, "term_width": 100}, &out)
+	return out.Output, out.ExitCode, err
+}
+
+// DeleteSession deletes a session and its messages.
+func (c *Client) DeleteSession(ctx context.Context, ws, sid string) error {
+	return c.do(ctx, http.MethodDelete, "/workspaces/"+url.PathEscape(ws)+"/sessions/"+url.PathEscape(sid), nil, nil)
 }
 
 // CreateSession starts a new, empty session in a workspace.

@@ -26,6 +26,16 @@
     chat: svg("M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H6l-2 2V4h16v12z", "icon t-icon"),
     botSm: svg("M20 9V7c0-1.1-.9-2-2-2h-3c0-1.66-1.34-3-3-3S9 3.34 9 5H6c-1.1 0-2 .9-2 2v2c-1.66 0-3 1.34-3 3s1.34 3 3 3v4c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2v-4c1.66 0 3-1.34 3-3s-1.34-3-3-3zM7.5 11.5c0-.83.67-1.5 1.5-1.5s1.5.67 1.5 1.5S9.83 13 9 13s-1.5-.67-1.5-1.5zM16 17H8v-2h8v2zm-1-4c-.83 0-1.5-.67-1.5-1.5S14.17 10 15 10s1.5.67 1.5 1.5S15.83 13 15 13z", "icon t-icon"),
     caret: svg("M10 17l5-5-5-5v10z", "icon caret"),
+    edit: svg("M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34a.9959.9959 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"),
+    stop: svg("M6 6h12v12H6z"),
+    del: svg("M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"),
+    copy: svg("M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"),
+    compress: svg("M8 19h3v3h2v-3h3l-4-4-4 4zm8-15h-3V1h-2v3H8l4 4 4-4zM4 9v2h16V9H4zm0 3h16v2H4z"),
+    open: svg("M19 19H5V5h7V3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"),
+    tune: svg("M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"),
+    bolt: svg("M11 21h-1l1-7H7.5c-.58 0-.57-.32-.38-.66.19-.34.05-.08.07-.12C8.48 10.94 10.42 7.54 13 3h1l-1 7h3.5c.49 0 .56.33.47.51l-.07.15C12.96 17.55 11 21 11 21z"),
+    terminal: svg("M20 4H4c-1.11 0-2 .9-2 2v12c0 1.1.89 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.89-2-2-2zm0 14H4V8h16v10zm-2-1h-6v-2h6v2zM7.5 17l-1.41-1.41L8.67 13l-2.59-2.59L7.5 9l4 4-4 4z"),
+    puzzle: svg("M20.5 11H19V7c0-1.1-.9-2-2-2h-4V3.5C13 2.12 11.88 1 10.5 1S8 2.12 8 3.5V5H4c-1.1 0-1.99.9-1.99 2v3.8H3.5c1.49 0 2.7 1.21 2.7 2.7s-1.21 2.7-2.7 2.7H2V20c0 1.1.9 2 2 2h3.8v-1.5c0-1.49 1.21-2.7 2.7-2.7 1.49 0 2.7 1.21 2.7 2.7V22H17c1.1 0 2-.9 2-2v-4h1.5c1.38 0 2.5-1.12 2.5-2.5S21.88 11 20.5 11z"),
     eye: svg("M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"),
   };
   // Tools that start a subagent; its session id is "<message id>$$<call id>".
@@ -54,6 +64,10 @@
     activity: new Map(), // subagent session id -> {tool, arg, text}: what it is doing now.
     fetchedActivity: new Set(),
     children: new Map(), // subagent session id -> session; crush's list omits them.
+    skills: [], // skills picked in the "/" menu, attached to the next message: {id, name}
+    commands: {}, // ws -> {at, list}: the "/" menu entries
+    models: {}, // ws -> {at, list}: configured providers and their models
+    model: null, // the open chat's model: {provider, model, name, reasoning_effort}
     fetchedChild: new Set(),
   };
   const keyOf = (ws, sid) => ws + "/" + sid;
@@ -302,6 +316,8 @@
     renderEmpty();
     loadMessages();
     if (isChild(sid)) fetchChild(sid);
+    st.model = null;
+    loadModel();
     try { $("input").value = localStorage.getItem("draft:" + keyOf(ws, sid)) || ""; } catch {}
     autoGrow();
     updateSend();
@@ -389,6 +405,7 @@
       add.innerHTML = ICON.plus;
       add.onclick = (e) => { e.stopPropagation(); newSession(w.id); };
       head.append(name, add);
+      onMenu(head, () => projectMenu(w));
       box.append(head);
 
       if (!folded) {
@@ -444,6 +461,8 @@
     } else b.append(el("span", "twisty-space"));
     b.insertAdjacentHTML("beforeend", ICON.chat);
     b.append(el("span", "label", s.title || "New chat"));
+    b.title = s.title || "New chat";
+    onMenu(b, () => chatMenu(ws, s));
     if (kids.length) {
       const c = el("span", "count", String(kids.length));
       c.title = kids.length + (kids.length > 1 ? " subagents" : " subagent");
@@ -467,6 +486,8 @@
     b.type = "button";
     b.insertAdjacentHTML("beforeend", ICON.botSm);
     b.append(el("span", "label", k.title || "Subagent"));
+    b.title = k.title || "Subagent";
+    onMenu(b, () => subMenu(ws, k));
     if (k.is_busy) b.append(el("span", "spinner"));
     b.onclick = () => select(ws, k.id);
     return b;
@@ -479,6 +500,9 @@
     const title = $("title");
     title.textContent = s ? s.title || "New Session" : "mash";
     title.classList.toggle("editable", !!(s && !s.parent_session_id));
+    title.title = s ? (s.title || "New chat") + (s.parent_session_id ? "" : " (click to rename)") : "";
+    $("rename").hidden = !(s && !s.parent_session_id);
+    renderModelChip();
     const sub = $("subtitle");
     sub.replaceChildren();
     const child = !!(s && s.parent_session_id);
@@ -943,7 +967,7 @@
 
   // ---- Composer -------------------------------------------------------
   function updateSend() {
-    $("send").disabled = st.sending || (!$("input").value.trim() && !st.pending.length);
+    $("send").disabled = st.sending || (!$("input").value.trim() && !st.pending.length && !st.skills.length);
   }
 
   function autoGrow() {
@@ -964,6 +988,18 @@
   function renderChips() {
     const box = $("chips");
     box.replaceChildren();
+    st.skills.forEach((k, i) => {
+      const c = el("div", "input-chip skill");
+      const ic = el("div", "ficon");
+      ic.innerHTML = ICON.puzzle;
+      const x = el("button", "x");
+      x.type = "button";
+      x.title = "Remove";
+      x.innerHTML = ICON.close;
+      x.onclick = () => { st.skills.splice(i, 1); renderChips(); updateSend(); };
+      c.append(ic, el("span", "c-name", "skill: " + k.name), x);
+      box.append(c);
+    });
     st.pending.forEach((p, i) => {
       const c = el("div", "input-chip");
       if (p.url) {
@@ -1016,11 +1052,13 @@
     if (ev) ev.preventDefault();
     if (!st.cur || st.sending) return;
     const text = $("input").value.trim();
-    if (!text && !st.pending.length) return;
+    if (!text && !st.pending.length && !st.skills.length) return;
     const { ws, sid } = st.cur;
+    if (text.startsWith("!") && text.length > 1 && !st.pending.length && !st.skills.length) return runShell(ws, sid, text.slice(1).trim());
     st.sending = true;
     updateSend();
     const fd = new FormData();
+    st.skills.forEach((k) => fd.append("skill", k.id));
     fd.append("text", text);
     const files = st.pending.slice();
     files.forEach((p) => fd.append("file", p.file, p.file.name || "file"));
@@ -1050,6 +1088,7 @@
       $("input").value = "";
       files.forEach((p) => p.url && URL.revokeObjectURL(p.url));
       st.pending = [];
+      st.skills = [];
       renderChips();
       autoGrow();
       try { localStorage.removeItem("draft:" + keyOf(ws, sid)); } catch {}
@@ -1069,6 +1108,373 @@
     } catch (e) {
       toast("Could not stop: " + e.message, true);
     }
+  }
+
+  // ---- "/" commands, "!" shell ----------------------------------------
+  const KIND = { builtin: "Chat", custom: "Your commands", skill: "Skills (attached to your message)", mcp: "MCP prompts" };
+  const KIND_ICON = { builtin: "bolt", custom: "terminal", skill: "puzzle", mcp: "open" };
+  let slash = { items: [], sel: 0, open: false };
+
+  async function commandsFor(ws) {
+    const c = st.commands[ws];
+    if (c && Date.now() - c.at < 60000) return c.list;
+    const list = await api(`/api/ws/${ws}/commands`);
+    list.splice(1, 0, { kind: "builtin", id: "rename", name: "rename", description: "Rename this chat" });
+    st.commands[ws] = { at: Date.now(), list };
+    return list;
+  }
+
+  async function updateSlash() {
+    const v = $("input").value;
+    const m = /^\/([\w:.\-]*)$/.exec(v);
+    if (!m || !st.cur || isChild(st.cur.sid)) return closeSlash();
+    let list;
+    try { list = await commandsFor(st.cur.ws); } catch { return closeSlash(); }
+    if ($("input").value !== v) return; // Typed on meanwhile.
+    const q = m[1].toLowerCase();
+    const score = (c) => { const n = c.name.toLowerCase(); return n.startsWith(q) ? 0 : n.includes(q) ? 1 : (c.description || "").toLowerCase().includes(q) ? 2 : 9; };
+    slash.items = list.filter((c) => score(c) < 9).sort((a, b) => score(a) - score(b));
+    slash.sel = 0;
+    slash.open = true;
+    renderSlash();
+  }
+
+  function renderSlash() {
+    const box = $("slash");
+    box.replaceChildren();
+    box.hidden = !slash.open;
+    if (!slash.open) return;
+    if (!slash.items.length) { box.append(el("div", "slash-empty", "No matching command")); return; }
+    let group = "";
+    slash.items.forEach((c, i) => {
+      if (c.kind !== group) { group = c.kind; box.append(el("div", "slash-group", KIND[c.kind] || c.kind)); }
+      const b = el("button", "slash-item" + (i === slash.sel ? " sel" : ""));
+      b.type = "button";
+      b.setAttribute("role", "option");
+      b.innerHTML = ICON[KIND_ICON[c.kind]] || "";
+      const t = el("div", "s-text");
+      t.append(el("div", "s-name", "/" + c.name), el("div", "s-desc", c.description || (c.args && c.args.length ? "asks for " + c.args.map((a) => a.id).join(", ") : "")));
+      b.append(t);
+      b.onmousedown = (e) => e.preventDefault(); // Keep the focus in the field.
+      b.onclick = () => pickCommand(c);
+      box.append(b);
+    });
+    const sel = box.querySelector(".slash-item.sel");
+    if (sel) sel.scrollIntoView({ block: "nearest" });
+  }
+
+  function closeSlash() {
+    if (!slash.open) return;
+    slash.open = false;
+    renderSlash();
+  }
+
+  function slashKey(e) {
+    if (!slash.open || !slash.items.length) {
+      if (slash.open && e.key === "Escape") { closeSlash(); return true; }
+      return false;
+    }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      slash.sel = (slash.sel + (e.key === "ArrowDown" ? 1 : -1) + slash.items.length) % slash.items.length;
+      renderSlash();
+      return true;
+    }
+    if (e.key === "Enter" || e.key === "Tab") {
+      e.preventDefault();
+      pickCommand(slash.items[slash.sel]);
+      return true;
+    }
+    if (e.key === "Escape") { e.preventDefault(); closeSlash(); return true; }
+    return false;
+  }
+
+  function pickCommand(c) {
+    closeSlash();
+    $("input").value = "";
+    autoGrow();
+    updateSend();
+    if (c.kind === "builtin") {
+      if (c.id === "new") return newSession(st.cur.ws);
+      if (c.id === "model") return openModelDialog();
+      if (c.id === "rename") return startRename();
+      return runCommand(c, {});
+    }
+    if (c.kind === "skill") {
+      if (!st.skills.some((k) => k.id === c.id)) st.skills.push({ id: c.id, name: c.name });
+      renderChips();
+      updateSend();
+      $("input").focus();
+      return;
+    }
+    if (c.args && c.args.length) return openArgsDialog(c);
+    runCommand(c, {});
+  }
+
+  async function runCommand(c, args) {
+    if (!st.cur) return;
+    const { ws, sid } = st.cur;
+    try {
+      await api(`/api/ws/${ws}/sessions/${encodeURIComponent(sid)}/command`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: c.kind, id: c.id, client_id: c.client_id, args }),
+      });
+      if (c.id === "compact") toast("Compacting this chat…");
+    } catch (e) {
+      toast(`/${c.name} failed: ${e.message}`, true);
+    }
+  }
+
+  async function runShell(ws, sid, command) {
+    st.sending = true;
+    updateSend();
+    try {
+      const r = await api(`/api/ws/${ws}/sessions/${encodeURIComponent(sid)}/shell`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ command }),
+      });
+      $("input").value = "";
+      autoGrow();
+      try { localStorage.removeItem("draft:" + keyOf(ws, sid)); } catch {}
+      if (r && r.exit_code) toast(`Exited with ${r.exit_code}`);
+    } catch (e) {
+      toast("Shell command failed: " + e.message, true);
+    } finally {
+      st.sending = false;
+      updateSend();
+    }
+  }
+
+  // ---- Dialogs: command arguments, plain prompts, model ---------------
+  function showDialog(id) {
+    $("dialog-scrim").hidden = false;
+    for (const d of $("dialog-scrim").children) d.hidden = d.id !== id;
+  }
+  function closeDialog() { $("dialog-scrim").hidden = true; }
+
+  let argsDone = null;
+  function openArgsDialog(c) {
+    askFields(`/${c.name}`, c.description || "", c.args.map((a) => ({ id: a.id, label: a.title || a.id, hint: a.description, required: a.required })),
+      (vals) => runCommand(c, vals));
+  }
+  function askFields(title, desc, fields, done) {
+    $("args-title").textContent = title;
+    $("args-desc").textContent = desc;
+    $("args-desc").hidden = !desc;
+    const box = $("args-fields");
+    box.replaceChildren();
+    for (const f of fields) {
+      const wrap = el("div", "field-outlined");
+      const lab = el("label", null, f.label + (f.required ? " *" : ""));
+      const inp = el("input");
+      inp.name = f.id;
+      inp.value = f.value || "";
+      inp.required = !!f.required;
+      inp.id = "arg-" + f.id;
+      lab.htmlFor = inp.id;
+      wrap.append(lab, inp);
+      if (f.hint) wrap.append(el("div", "hint", f.hint));
+      box.append(wrap);
+    }
+    argsDone = done;
+    showDialog("args-dialog");
+    const first = box.querySelector("input");
+    if (first) { first.focus(); first.select(); }
+  }
+
+  async function loadModel() {
+    if (!st.cur || isChild(st.cur.sid)) { renderModelChip(); return; }
+    const { ws, sid } = st.cur;
+    try {
+      const m = await api(`/api/ws/${ws}/sessions/${encodeURIComponent(sid)}/model`);
+      if (isCur(ws, sid)) { st.model = m; renderModelChip(); }
+    } catch { /* A chat that never ran may have none yet. */ }
+  }
+
+  function modelLabel(m) {
+    if (!m) return "";
+    return (m.name || m.model || "").split(" · ")[0] + (m.reasoning_effort ? " · " + m.reasoning_effort : "");
+  }
+  function renderModelChip() {
+    const chip = $("model");
+    const show = !!(st.cur && !isChild(st.cur.sid) && st.model);
+    chip.hidden = !show;
+    if (show) $("model-name").textContent = modelLabel(st.model);
+  }
+
+  let modelPick = null;
+  async function openModelDialog() {
+    if (!st.cur || isChild(st.cur.sid)) return;
+    const ws = st.cur.ws;
+    let list;
+    try {
+      const c = st.models[ws];
+      list = c && Date.now() - c.at < 60000 ? c.list : await api(`/api/ws/${ws}/models`);
+      st.models[ws] = { at: Date.now(), list };
+    } catch (e) { return toast("Could not list models: " + e.message, true); }
+    const cur = st.model || {};
+    modelPick = { provider: cur.provider, model: cur.model, effort: cur.reasoning_effort || "" };
+    const box = $("model-list");
+    box.replaceChildren();
+    for (const p of list) {
+      box.append(el("div", "model-provider", p.name));
+      for (const m of p.models) {
+        const row = el("button", "model-row");
+        row.type = "button";
+        row.dataset.key = p.id + "/" + m.id;
+        row.append(el("span", "radio"));
+        const t = el("div");
+        t.append(el("div", "m-name", m.name), el("div", "m-meta", [m.id !== m.name ? m.id : "", m.context_window ? tokens(m.context_window) + " context" : ""].filter(Boolean).join(" · ")));
+        row.append(t);
+        row.onclick = () => {
+          modelPick = { provider: p.id, model: m.id, effort: m.efforts && m.efforts.includes(modelPick.effort) ? modelPick.effort : (m.default_effort || "") };
+          paintModels(list);
+        };
+        box.append(row);
+      }
+    }
+    paintModels(list);
+    showDialog("model-dialog");
+  }
+
+  function paintModels(list) {
+    document.querySelectorAll(".model-row").forEach((r) => r.classList.toggle("sel", r.dataset.key === modelPick.provider + "/" + modelPick.model));
+    const p = list.find((x) => x.id === modelPick.provider);
+    const m = p && p.models.find((x) => x.id === modelPick.model);
+    const efforts = (m && m.efforts) || [];
+    $("effort-box").hidden = !efforts.length;
+    const seg = $("effort");
+    seg.replaceChildren();
+    for (const e of efforts) {
+      const b = el("button", e === modelPick.effort ? "sel" : "", e);
+      b.type = "button";
+      b.onclick = () => { modelPick.effort = e; paintModels(list); };
+      seg.append(b);
+    }
+    $("model-apply").disabled = !m;
+  }
+
+  async function applyModel() {
+    if (!st.cur || !modelPick || !modelPick.model) return;
+    const { ws, sid } = st.cur;
+    $("model-apply").disabled = true;
+    try {
+      st.model = await api(`/api/ws/${ws}/sessions/${encodeURIComponent(sid)}/model`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: modelPick.provider, model: modelPick.model, reasoning_effort: modelPick.effort }),
+      });
+      renderModelChip();
+      closeDialog();
+      toast("This chat now runs on " + modelLabel(st.model));
+    } catch (e) {
+      toast("Could not switch: " + e.message, true);
+      $("model-apply").disabled = false;
+    }
+  }
+
+  // ---- Context menus on the tree ---------------------------------------
+  function onMenu(node, items) {
+    node.addEventListener("contextmenu", (e) => { e.preventDefault(); openMenu(e.clientX, e.clientY, items()); });
+    // Long press on touch screens.
+    let t = null;
+    node.addEventListener("touchstart", (e) => {
+      const p = e.touches[0];
+      t = setTimeout(() => { t = null; openMenu(p.clientX, p.clientY, items()); }, 550);
+    }, { passive: true });
+    const cancel = () => { if (t) clearTimeout(t); t = null; };
+    node.addEventListener("touchend", (e) => { if (!t && document.querySelector(".ctx-menu")) e.preventDefault(); cancel(); });
+    node.addEventListener("touchmove", cancel, { passive: true });
+  }
+
+  function openMenu(x, y, items) {
+    closeMenu();
+    const m = el("div", "ctx-menu");
+    m.setAttribute("role", "menu");
+    for (const it of items) {
+      if (it === "-") { m.append(el("div", "ctx-sep")); continue; }
+      const b = el("button", "ctx-item" + (it.danger ? " danger" : ""));
+      b.type = "button";
+      b.innerHTML = ICON[it.icon] || "";
+      b.append(el("span", null, it.label));
+      b.onclick = () => { closeMenu(); it.run(); };
+      m.append(b);
+    }
+    document.body.append(m);
+    const r = m.getBoundingClientRect();
+    m.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 8)) + "px";
+    m.style.top = Math.max(8, Math.min(y, innerHeight - r.height - 8)) + "px";
+  }
+  function closeMenu() { document.querySelectorAll(".ctx-menu").forEach((m) => m.remove()); }
+
+  function chatMenu(ws, s) {
+    const items = [
+      { icon: "open", label: "Open", run: () => select(ws, s.id) },
+      { icon: "edit", label: "Rename…", run: () => renameSession(ws, s) },
+      { icon: "tune", label: "Switch model…", run: () => { select(ws, s.id); openModelDialog(); } },
+      { icon: "compress", label: "Compact (summarize)", run: () => api(`/api/ws/${ws}/sessions/${encodeURIComponent(s.id)}/command`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "builtin", id: "compact" }) }).then(() => toast("Compacting…"), (e) => toast(e.message, true)) },
+    ];
+    if (s.is_busy) items.push({ icon: "stop", label: "Stop the agent", run: () => stopSession(ws, s.id) });
+    items.push("-", { icon: "copy", label: "Copy title", run: () => copyText(s.title || "") });
+    items.push({ icon: "del", label: "Delete chat…", danger: true, run: () => deleteSession(ws, s) });
+    return items;
+  }
+
+  function subMenu(ws, k) {
+    const items = [{ icon: "open", label: "Watch", run: () => select(ws, k.id) }];
+    if (k.is_busy) items.push({ icon: "stop", label: "Stop this subagent", run: () => stopSession(ws, k.id) });
+    items.push({ icon: "edit", label: "Rename…", run: () => renameSession(ws, k) });
+    items.push("-", { icon: "copy", label: "Copy title", run: () => copyText(k.title || "") });
+    return items;
+  }
+
+  function projectMenu(w) {
+    const folded = st.folded.has(w.path);
+    return [
+      { icon: "edit", label: "New chat", run: () => newSession(w.id) },
+      { icon: "open", label: folded ? "Unfold" : "Fold", run: () => { folded ? st.folded.delete(w.path) : st.folded.add(w.path); try { localStorage.setItem("folded", JSON.stringify([...st.folded])); } catch {} renderSidebar(); } },
+      "-",
+      { icon: "copy", label: "Copy path", run: () => copyText(w.path) },
+    ];
+  }
+
+  async function stopSession(ws, sid) {
+    try {
+      await api(`/api/ws/${ws}/sessions/${encodeURIComponent(sid)}/cancel`, { method: "POST" });
+      toast("Stopped. Send a message to carry on.");
+    } catch (e) { toast("Could not stop: " + e.message, true); }
+  }
+
+  function renameSession(ws, s) {
+    askFields("Rename", "", [{ id: "title", label: "Title", value: s.title || "", required: true }], async (v) => {
+      try {
+        const saved = await api(`/api/ws/${ws}/sessions/${encodeURIComponent(s.id)}`, {
+          method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: v.title }),
+        });
+        if (isChild(s.id)) st.children.set(s.id, { ...s, ...saved }); else upsertSession(ws, saved);
+        renderSidebar();
+        renderHeader();
+      } catch (e) { toast("Could not rename: " + e.message, true); }
+    });
+  }
+
+  async function deleteSession(ws, s) {
+    if (!confirm(`Delete "${s.title || "this chat"}" and all its messages? This cannot be undone.`)) return;
+    try {
+      await api(`/api/ws/${ws}/sessions/${encodeURIComponent(s.id)}`, { method: "DELETE" });
+      st.sessions[ws] = (st.sessions[ws] || []).filter((x) => x.id !== s.id);
+      if (isCur(ws, s.id)) { st.cur = null; st.msgs.clear(); $("messages").replaceChildren(); renderHeader(); renderComposer(); renderEmpty(); pickDefault(); }
+      renderSidebar();
+    } catch (e) { toast("Could not delete: " + e.message, true); }
+  }
+
+  function copyText(t) {
+    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(
+      () => toast("Copied"),
+      () => toast("Copying needs HTTPS here"),
+    );
   }
 
   // ---- Drawer, login, wiring ------------------------------------------
@@ -1126,6 +1532,23 @@
       if (s && s.parent_session_id) select(st.cur.ws, s.parent_session_id);
     };
     $("title").onclick = startRename;
+    $("rename").onclick = startRename;
+    $("model").onclick = openModelDialog;
+    $("model-cancel").onclick = closeDialog;
+    $("model-apply").onclick = applyModel;
+    $("args-cancel").onclick = closeDialog;
+    $("args-dialog").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const vals = {};
+      for (const i of $("args-fields").querySelectorAll("input")) vals[i.name] = i.value;
+      closeDialog();
+      if (argsDone) argsDone(vals);
+    });
+    $("dialog-scrim").addEventListener("click", (e) => { if (e.target === $("dialog-scrim")) closeDialog(); });
+    addEventListener("keydown", (e) => { if (e.key === "Escape") { closeMenu(); if (!$("dialog-scrim").hidden) closeDialog(); } });
+    addEventListener("click", (e) => { if (!e.target.closest(".ctx-menu")) closeMenu(); });
+    addEventListener("scroll", closeMenu, true);
+    $("input").addEventListener("blur", () => setTimeout(closeSlash, 150));
     $("title-edit").addEventListener("keydown", (e) => {
       if (e.key === "Enter") { e.preventDefault(); finishRename(true); }
       else if (e.key === "Escape") { e.preventDefault(); finishRename(false); }
@@ -1141,9 +1564,11 @@
     input.addEventListener("input", () => {
       autoGrow();
       updateSend();
+      updateSlash();
       if (st.cur) try { localStorage.setItem("draft:" + keyOf(st.cur.ws, st.cur.sid), input.value); } catch {}
     });
     input.addEventListener("keydown", (e) => {
+      if (slashKey(e)) return;
       // Enter sends on a keyboard; on touch screens it is a new line.
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing && matchMedia("(hover: hover)").matches) {
         e.preventDefault();
