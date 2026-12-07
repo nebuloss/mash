@@ -194,6 +194,39 @@ export class Tabs {
     this.render();
   }
 
+  /**
+   * A tab dragged into the other half of the strip moves there alone:
+   * into the pane beside, or into the main view, closing the pane.
+   */
+  private dropIn(half: 'main' | 'side', key: string): void {
+    const app = this.app;
+    const keyOf = (x: Tab): string => Tabs.key(x.sid, x.path);
+    const t = this.tabs.find((x) => keyOf(x) === key);
+    const ws = t ? this.wsOf(t) : null;
+    if (!t || ws === null || ws === undefined) return;
+    if (half === 'main') {
+      app.side.close();
+      app.select(ws, t.sid);
+      return;
+    }
+    const cur = app.store.cur;
+    const curKey = cur ? Tabs.key(cur.sid, app.store.workspace(cur.ws)?.path || '') : '';
+    if (key !== curKey) {
+      app.side.show(ws, t.sid);
+      return;
+    }
+    // The main view's own tab: the main view takes its last used neighbour
+    // in the main half, the pane's view only when there is none.
+    const sv = app.side.current();
+    const sideKey = sv ? Tabs.key(sv.sid, app.store.workspace(sv.ws)?.path || '') : '';
+    const next = this.tabs.filter((x) => keyOf(x) !== key && keyOf(x) !== sideKey).sort((a, b) => b.used - a.used)[0] ?? this.tabs.find((x) => keyOf(x) === sideKey);
+    const nws = next ? this.wsOf(next) : null;
+    if (!next || nws === null || nws === undefined) return;
+    app.side.close();
+    app.select(nws, next.sid);
+    app.side.show(ws, t.sid);
+  }
+
   /** The drop zones over the chat area take a dragged tab. */
   bindDropZones(): void {
     for (const z of this.app.ui.dropzones.querySelectorAll<HTMLElement>('.dropzone')) {
@@ -321,6 +354,9 @@ export class Tabs {
   }
 
   render(): void {
+    // Redrawn mid-drag, the dragged tab would be gone: its drag would never
+    // end, and the next drop would carry it. The drop or its end redraws.
+    if (this.dragged) return;
     const app = this.app;
     const bar = app.ui.tabs;
     this.prune();
@@ -395,13 +431,20 @@ export class Tabs {
       };
       tab.ondrop = (e) => {
         e.preventDefault();
-        this.move(this.dragged, k);
+        e.stopPropagation();
+        const d = this.dragged;
         this.dragged = null;
+        app.ui.dropzones.hidden = true;
+        if (!d || d === k) return this.render();
+        // Within one half of the strip it reorders; across, it moves there.
+        if ((d === sideKey) === (k === sideKey)) this.move(d, k);
+        else this.dropIn(k === sideKey ? 'side' : 'main', d);
       };
       tab.ondragend = () => {
         this.dragged = null;
         app.ui.dropzones.hidden = true;
         app.ui.dropzones.querySelectorAll('.over').forEach((z) => z.classList.remove('over'));
+        this.render();
       };
       nodes.push(tab);
     });
@@ -436,11 +479,19 @@ export class Tabs {
         const k = this.dragged;
         this.dragged = null;
         app.ui.dropzones.hidden = true;
-        const t = this.tabs.find((x) => Tabs.key(x.sid, x.path) === k);
-        const ws = t ? this.wsOf(t) : null;
-        if (!t || ws === null || ws === undefined) return;
-        if (k === curKey) app.side.focus();
-        else app.side.show(ws, t.sid);
+        if (k && k !== sideKey) this.dropIn('side', k);
+        else this.render();
+      };
+      mainGroup.ondragover = (e) => {
+        if (this.dragged === sideKey) e.preventDefault();
+      };
+      mainGroup.ondrop = (e) => {
+        e.preventDefault();
+        const k = this.dragged;
+        this.dragged = null;
+        app.ui.dropzones.hidden = true;
+        if (k === sideKey) this.dropIn('main', k);
+        else this.render();
       };
       // The close-all button ends the strip, on whichever side that is.
       (app.ui.app.classList.contains('side-left') ? mainGroup : sideGroup).append(all);
