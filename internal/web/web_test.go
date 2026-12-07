@@ -52,7 +52,8 @@ func TestDetectMime(t *testing.T) {
 	if got := detectMime("image/heic", "x.heic", nil); got != "image/heic" {
 		t.Errorf("declared type ignored: %s", got)
 	}
-	if got := detectMime("application/octet-stream", "boot.log", []byte("hello")); got != "text/plain" {
+	// The system MIME table may name .log files; any text type will do.
+	if got := detectMime("application/octet-stream", "boot.log", []byte("hello")); !isText(got) {
 		t.Errorf("log file: %s", got)
 	}
 	if got := detectMime("", "noext", []byte("\x89PNG\r\n\x1a\n0000")); got != "image/png" {
