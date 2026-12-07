@@ -46,7 +46,7 @@ export class ProjectView {
     add.innerHTML = ICON.plus + '<span>New chat</span>';
     add.onclick = () => void app.newSession(ws);
     const health = button('text-btn', '');
-    health.innerHTML = ICON.alert + '<span>Project health</span>';
+    health.innerHTML = ICON.tune + '<span>Project health</span>';
     health.onclick = () => app.health.open(ws);
     const link = button('text-btn', '');
     link.innerHTML = ICON.link + '<span>Copy link</span>';

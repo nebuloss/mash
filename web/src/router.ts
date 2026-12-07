@@ -51,7 +51,10 @@ export class Router {
         history.replaceState(null, '', saved);
       }
     }
-    if (start.project) this.pending = start;
+    if (start.project) {
+      this.pending = start;
+      setTimeout(() => this.giveUp(), 8000);
+    }
     addEventListener('popstate', () => this.follow(Router.parse(location)));
   }
 
@@ -156,6 +159,16 @@ export class Router {
     }
     this.show(ws, r);
     return true;
+  }
+
+  /** Still waiting long after loading: show it if possible, else the default. */
+  private giveUp(): void {
+    if (!this.pending || this.takePending()) return;
+    if (!this.pending) return;
+    this.pending = null;
+    this.app.toast('Could not open that link', true);
+    history.replaceState(null, '', '/');
+    this.app.openDefault();
   }
 
   /** Shows a route in a known project, without adding to history. */

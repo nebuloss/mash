@@ -342,6 +342,10 @@ export class MashApp {
     if (!this.store.cur) this.pickDefault();
   }
 
+  openDefault(): void {
+    this.pickDefault();
+  }
+
   /** The default chat: the last one open here, one a terminal shows, else the newest. */
   private pickDefault(): void {
     const store = this.store;

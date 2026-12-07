@@ -114,7 +114,7 @@ export class Header {
       ui.title.title = '';
       ui.subtitle.textContent = draft.sub;
       ui.back.hidden = !!page;
-      ui.menu.classList.add('gone');
+      ui.menu.classList.toggle('gone', !page);
       ui.status.replaceChildren();
       ui.busybar.hidden = true;
       this.app.attention.setTitle(draft.title + (page ? ' · mash' : ' · crush'));
