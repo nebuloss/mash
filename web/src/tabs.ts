@@ -412,13 +412,13 @@ export class Tabs {
     all.innerHTML = ICON.closeAll;
     all.onclick = () => this.closeAll();
     // Split, the strip is split too: the view beside has its tab above it.
-    const mainGroup = el('div', 'tab-group main');
+    const mainGroup = el('div', 'tab-group tg-main');
     const list = el('div', 'tab-list');
     list.append(...nodes.filter((n) => !n.classList.contains('beside')));
     mainGroup.append(list);
     const besideTab = nodes.find((n) => n.classList.contains('beside'));
     if (besideTab && sv) {
-      const sideGroup = el('div', 'tab-group side');
+      const sideGroup = el('div', 'tab-group tg-side');
       const sideList = el('div', 'tab-list');
       sideList.append(besideTab);
       sideGroup.append(sideList);

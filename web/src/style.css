@@ -161,7 +161,7 @@ button { font: inherit; color: inherit; }
 .nav-item.child { min-height: 40px; padding-left: 40px; font-weight: 400; font-size: 13px; }
 .nav-item .icon { width: 20px; height: 20px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
-.dot.busy { background: var(--primary); animation: pulse 1.2s var(--ease) infinite; }
+.dot.busy { width: 12px; height: 12px; margin: -2px; border: 2px solid color-mix(in srgb, var(--primary) 25%, transparent); border-top-color: var(--primary); box-sizing: border-box; animation: spin .8s linear infinite; }
 .dot.unread { background: var(--tertiary); }
 .badge {
   flex: none; font: 500 11px/16px var(--font); letter-spacing: .5px; padding: 0 8px; border-radius: var(--shape-s);
@@ -939,7 +939,7 @@ body.drag-select, body.drag-select * { cursor: ns-resize !important; }
 .tab > svg { width: 16px; height: 16px; flex: none; }
 .tab-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .tab-state { flex: none; width: 8px; height: 8px; border-radius: 50%; }
-.tab-state.busy { background: var(--primary); animation: tab-pulse 1.2s ease-in-out infinite; }
+.tab-state.busy { width: 12px; height: 12px; border: 2px solid color-mix(in srgb, var(--primary) 25%, transparent); border-top-color: var(--primary); box-sizing: border-box; animation: spin .8s linear infinite; }
 .tab-state.unread { background: var(--primary); }
 .tab-state.paused { background: var(--outline); }
 .tab-state.needs { width: auto; height: 16px; padding: 0 5px; border-radius: 8px; background: var(--error); color: var(--on-error); font: 700 11px/16px inherit; }
@@ -982,13 +982,13 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 /* Tab strip: the tabs scroll, the close-all button stays at the end. */
 .tabs { align-items: stretch; padding: 0; }
 .tab-group { display: flex; align-items: flex-end; min-width: 0; padding: 6px 8px 0; }
-.tab-group.main { flex: 1; }
+.tab-group.tg-main { flex: 1; }
 /* Above the pane beside, as wide as it; the gap is the divider's. */
-.tab-group.side { flex: 0 0 var(--side); margin-left: 5px; border-left: 1px solid var(--outline-variant); box-sizing: border-box; }
-.app.side-left .tab-group.side { order: -1; margin: 0 5px 0 0; border-left: 0; border-right: 1px solid var(--outline-variant); }
-.tab-group.side.over { background: color-mix(in srgb, var(--primary-container) 50%, transparent); }
-.tab-group.side .tab.beside { box-shadow: none; background: var(--surface-container-highest, var(--surface-container-high)); }
-.tab-group.side .tab.beside::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: 0; height: 2px; border-radius: 2px; background: var(--outline); }
+.tab-group.tg-side { flex: 0 0 var(--side); margin-left: 5px; border-left: 1px solid var(--outline-variant); box-sizing: border-box; }
+.app.side-left .tab-group.tg-side { order: -1; margin: 0 5px 0 0; border-left: 0; border-right: 1px solid var(--outline-variant); }
+.tab-group.tg-side.over { background: color-mix(in srgb, var(--primary-container) 50%, transparent); }
+.tab-group.tg-side .tab.beside { box-shadow: none; background: var(--surface-container-highest, var(--surface-container-high)); }
+.tab-group.tg-side .tab.beside::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: 0; height: 2px; border-radius: 2px; background: var(--outline); }
 .tab-list { flex: 1; min-width: 0; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
 .tab-list::-webkit-scrollbar { display: none; }
 .tabs-close-all.icon-btn { flex: none; width: 28px; height: 28px; margin: 0 0 3px 6px; }
@@ -1000,3 +1000,5 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .dropzone { flex: 1; border: 2px dashed var(--outline); border-radius: 16px; display: grid; place-items: center; color: var(--on-surface-variant); background: color-mix(in srgb, var(--surface) 70%, transparent); transition: background .12s, border-color .12s; }
 .dropzone span { pointer-events: none; font: 500 15px/20px var(--font-display, inherit); }
 .dropzone.over { border-color: var(--primary); background: color-mix(in srgb, var(--primary-container) 60%, transparent); color: var(--on-primary-container); }
+
+@media (prefers-reduced-motion: reduce) { .dot.busy, .tab-state.busy { animation-duration: 2.4s; } }
