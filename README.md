@@ -92,6 +92,10 @@ with the new version within 20 seconds, the old binary is put back. For
 
 To cut a release: `git tag v0.3.0 && git push origin v0.3.0`.
 
+Open pages notice the new version once mash restarts: they reload by
+themselves when nothing would be lost (chat drafts are kept anyway), or
+offer to when files wait to be sent or a question is half answered.
+
 ## Building
 
 ```sh
