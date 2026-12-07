@@ -9,14 +9,20 @@
     if (text != null) e.textContent = text;
     return e;
   };
-  const svg = (path, extra = "") =>
-    `<svg viewBox="0 0 24 24" ${extra}>${path}</svg>`;
+  const svg = (path, cls = "icon") =>
+    `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
   const ICON = {
-    file: svg('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>'),
-    plus: svg('<path d="M12 5v14M5 12h14"/>'),
-    ok: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
-    err: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
-    bot: svg('<rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01M9 16h6"/>', 'class="s-icon"'),
+    file: svg("M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"),
+    plus: svg("M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"),
+    ok: svg("M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"),
+    err: svg("M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"),
+    close: svg("M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"),
+    alert: svg("M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"),
+    bot: svg("M20 9V7c0-1.1-.9-2-2-2h-3c0-1.66-1.34-3-3-3S9 3.34 9 5H6c-1.1 0-2 .9-2 2v2c-1.66 0-3 1.34-3 3s1.34 3 3 3v4c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2v-4c1.66 0 3-1.34 3-3s-1.34-3-3-3zM7.5 11.5c0-.83.67-1.5 1.5-1.5s1.5.67 1.5 1.5S9.83 13 9 13s-1.5-.67-1.5-1.5zM16 17H8v-2h8v2zm-1-4c-.83 0-1.5-.67-1.5-1.5S14.17 10 15 10s1.5.67 1.5 1.5S15.83 13 15 13z"),
+    chevDown: svg("M16.59 8.59L12 13.17 7.41 8.59 6 10l6 6 6-6z", "chev"),
+    chevRight: svg("M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z", "icon sub-open"),
+    assignment: svg("M19 3h-4.18C14.4 1.84 13.3 1 12 1c-1.3 0-2.4.84-2.82 2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm2 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z"),
+    eye: svg("M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"),
   };
   // Tools that start a subagent; its session id is "<message id>$$<call id>".
   const SUBAGENT_TOOLS = new Set(["agent", "agent_dispatch"]);
@@ -317,7 +323,7 @@
       const head = el("div", "project-head");
       const name = el("span", "name", base(w.path));
       name.title = w.path;
-      const add = el("button", "new");
+      const add = el("button", "icon-btn");
       add.type = "button";
       add.title = "New session in " + base(w.path);
       add.innerHTML = ICON.plus;
@@ -327,7 +333,8 @@
 
       const all = (st.sessions[w.id] || []).slice();
       const tops = all.filter((s) => !s.parent_session_id).sort((a, b) => b.updated_at - a.updated_at);
-      const kids = all.filter((s) => s.parent_session_id);
+      // Crush's list leaves subagents out; the page learns of them itself.
+      const kids = [...st.children.values()].filter((k) => all.some((t) => t.id === k.parent_session_id));
       const viewed = Object.values(st.views[w.id] || {});
       const limit = st.expanded.has(w.id) ? Infinity : 6;
       let shown = 0;
@@ -346,23 +353,25 @@
         more.onclick = () => { st.expanded.add(w.id); renderSidebar(); };
         box.append(more);
       }
-      if (!tops.length) box.append(el("div", "show-more", "No sessions yet"));
+      if (!tops.length) box.append(el("div", "empty-note", "No sessions yet"));
       nav.append(box);
     }
   }
 
   function sessionRow(ws, s, viewed, child) {
-    const b = el("button", "session" + (child ? " child" : "") + (isCur(ws, s.id) ? " active" : ""));
+    const b = el("button", "nav-item state" + (child ? " child" : "") + (isCur(ws, s.id) ? " active" : ""));
     b.type = "button";
+    if (child) b.insertAdjacentHTML("beforeend", ICON.bot);
+    const t = el("span", "label", s.title || (child ? "Subagent" : "New Session"));
+    b.append(t);
     const dot = el("span", "dot" + (s.is_busy ? " busy" : st.unread.has(keyOf(ws, s.id)) ? " unread" : ""));
-    const t = el("span", "s-title", (child ? "↳ " : "") + (s.title || "New Session"));
-    b.append(dot, t);
+    if (dot.className !== "dot") b.append(dot);
     if (viewed.includes(s.id)) {
       const badge = el("span", "badge", "TUI");
       badge.title = "Open in a crush terminal";
       b.append(badge);
     }
-    b.append(el("span", "s-meta", ago(s.updated_at)));
+    b.append(el("span", "meta", ago(s.updated_at)));
     b.onclick = () => select(ws, s.id);
     return b;
   }
@@ -376,12 +385,12 @@
     title.classList.toggle("editable", !!(s && !s.parent_session_id));
     const sub = $("subtitle");
     sub.replaceChildren();
-    if (s && s.parent_session_id) {
+    const child = !!(s && s.parent_session_id);
+    $("back").hidden = !child;
+    $("menu").classList.toggle("gone", child);
+    if (child) {
       const parent = (st.sessions[st.cur.ws] || []).find((x) => x.id === s.parent_session_id);
-      const back = el("button", "link-btn", "← " + ((parent && parent.title) || "main agent"));
-      back.type = "button";
-      back.onclick = () => select(st.cur.ws, s.parent_session_id);
-      sub.append(document.createTextNode("subagent of "), back);
+      sub.textContent = "Subagent of " + ((parent && parent.title) || "the main agent");
     } else if (w) {
       sub.textContent = w.path + (s && s.prompt_tokens ? `  ·  ${tokens(s.prompt_tokens + s.completion_tokens)} tokens` : "");
     }
@@ -389,8 +398,11 @@
     const status = $("status");
     status.replaceChildren();
     if (s && s.is_busy) {
-      status.append(el("div", "spinner"), el("span", null, "working"));
+      const chip = el("span", "chip-status");
+      chip.append(el("span", "spinner"), document.createTextNode("Working"));
+      status.append(chip);
     }
+    $("busybar").hidden = !(s && s.is_busy);
   }
 
   function renderComposer() {
@@ -400,11 +412,11 @@
     if (!st.cur) return;
     const child = s && s.parent_session_id;
     $("readonly").hidden = !child;
-    $("readonly").textContent = child ? "You are watching a subagent. To steer it, ask the main agent (it can message it)." : "";
+    $("readonly").innerHTML = child ? ICON.eye + "<span>Watching a subagent. To steer it, ask the main agent.</span>" : "";
     c.querySelector(".composer-row").hidden = !!child;
     $("chips").hidden = !!child;
     $("stop").hidden = !(s && s.is_busy) || !!child;
-    $("input").placeholder = s && s.is_busy ? "Queue a message for the agent…" : "Message the agent…";
+    $("input").placeholder = s && s.is_busy ? "Queue a message for the agent" : "Message the agent";
     updateSend();
   }
 
@@ -526,6 +538,17 @@
         if (p.type === "image_url" && p.data.url) atts.append(imageNode(p.data.url));
       });
       if (atts.childElementCount) wrap.append(atts);
+      if (st.cur && isChild(st.cur.sid)) {
+        const text = parts.filter((p) => p.type === "text").map((p) => p.data.text).join("\n").trim();
+        const card = el("div", "task-card");
+        const over = el("div", "overline");
+        over.innerHTML = ICON.assignment;
+        over.append(document.createTextNode(ordered()[0] && ordered()[0].id === m.id ? "Task from the main agent" : "Message from the main agent"));
+        card.append(over, mdNode(text));
+        wrap.className = "msg task";
+        wrap.append(card);
+        return wrap;
+      }
       for (const p of parts) {
         if (p.type === "text" && p.data.text) {
           const b = el("div", "bubble");
@@ -566,7 +589,8 @@
         case "finish":
           if (p.data.reason === "error" || p.data.message) {
             const n = el("div", "notice error");
-            n.textContent = [p.data.message, p.data.details].filter(Boolean).join(": ") || "The run failed.";
+            n.innerHTML = ICON.alert;
+            n.append(el("span", null, [p.data.message, p.data.details].filter(Boolean).join(": ") || "The run failed."));
             wrap.append(n);
           } else if (p.data.reason === "canceled") {
             wrap.append(el("div", "notice info", "Stopped."));
@@ -606,7 +630,9 @@
   function thinkingNode(m, r) {
     const secs = r.finished_at && r.started_at ? Math.max(1, Math.round((r.finished_at - r.started_at) / 1000)) : 0;
     const label = r.finished_at ? `Thought${secs ? ` for ${secs}s` : ""}` : "Thinking…";
-    return details("think:" + m.id, "think", [document.createTextNode(label)], el("div", "think-body", r.thinking.trim()));
+    const chev = document.createElement("span");
+    chev.innerHTML = ICON.chevDown;
+    return details("think:" + m.id, "think", [chev.firstChild, document.createTextNode(label)], el("div", "think-body", r.thinking.trim()));
   }
 
   function parseJSON(s) {
@@ -640,12 +666,14 @@
     const done = !!r;
     const node = details("tool:" + call.id, "tool" + (done ? (r.is_error ? " err" : " ok") : ""), [], null);
     const sum = node.querySelector("summary");
-    const chev = el("span", "chev");
+    const chevBox = document.createElement("span");
+    chevBox.innerHTML = ICON.chevDown;
+    const chev = chevBox.firstChild;
     const name = el("span", "t-name", call.name);
     const arg = el("span", "t-arg", toolArg(call.name, call.input));
     arg.title = arg.textContent;
     const state = el("span", "t-state");
-    if (!done) state.append(el("div", "spinner"));
+    if (!done) state.append(el("span", "spinner"));
     else state.innerHTML = r.is_error ? ICON.err : ICON.ok;
     sum.append(chev, name, arg, state);
 
@@ -680,18 +708,28 @@
     const input = parseJSON(call.input) || {};
     const box = el("div", "sub");
     box.dataset.child = sid;
+    box.tabIndex = 0;
+    box.setAttribute("role", "button");
+    box.title = "Watch this subagent";
+    box.onclick = () => select(st.cur.ws, sid);
+    box.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(st.cur.ws, sid); } };
     const head = el("div", "sub-head");
-    head.innerHTML = ICON.bot;
-    const name = el("span", "s-name", input.label || (call.name === "agent" ? "subagent" : "dispatch"));
-    const model = el("span", "s-model", [input.model, input.access === "write" ? "can edit" : ""].filter(Boolean).join(" · "));
-    const state = el("span", "s-state");
-    const watch = el("button", "watch", "Watch");
-    watch.type = "button";
-    watch.onclick = () => select(st.cur.ws, sid);
-    head.append(name, model, state, watch);
+    const av = el("span", "avatar");
+    av.innerHTML = ICON.bot;
+    const titles = el("div", "sub-titles");
+    titles.append(
+      el("div", "sub-name", input.label || "Subagent"),
+      el("div", "sub-model", [input.model || "same model", input.access === "write" ? "can edit files" : "read only"].join(" · ")),
+    );
+    const chip = el("span", "sub-chip");
+    head.append(av, titles, chip);
+    head.insertAdjacentHTML("beforeend", ICON.chevRight);
     box.append(head);
     if (input.prompt) box.append(el("div", "sub-task", input.prompt));
     box.append(el("div", "sub-act"));
+    const bar = el("div", "linear");
+    bar.append(el("div"));
+    box.append(bar);
     fillSubCard(box);
     return box;
   }
@@ -706,11 +744,14 @@
   function fillSubCard(box) {
     const sid = box.dataset.child;
     const s = childSession(sid);
-    const state = box.querySelector(".s-state");
-    state.replaceChildren();
-    if (!s) state.append(el("div", "spinner"), document.createTextNode("starting"));
-    else if (s.is_busy) state.append(el("div", "spinner"), document.createTextNode("working"));
-    else { state.innerHTML = ICON.ok; state.append(document.createTextNode("done")); }
+    const chip = box.querySelector(".sub-chip");
+    const busy = !s || s.is_busy;
+    chip.className = "sub-chip" + (busy ? "" : " done");
+    chip.replaceChildren();
+    if (!s) chip.append(el("span", "spinner"), document.createTextNode("Starting"));
+    else if (s.is_busy) chip.append(el("span", "spinner"), document.createTextNode("Working"));
+    else { chip.innerHTML = ICON.ok; chip.append(document.createTextNode("Done")); }
+    box.querySelector(".linear").hidden = !busy;
 
     const act = box.querySelector(".sub-act");
     const a = st.activity.get(sid);
@@ -770,10 +811,10 @@
 
   function attachmentNode(b, url) {
     if (/^image\/(png|jpeg|gif|webp|avif|bmp)$/.test(b.mime)) return imageNode(url);
-    const a = el("a", "att-file");
+    const a = el("a", "assist-chip");
     a.href = url;
     a.innerHTML = ICON.file;
-    a.append(document.createTextNode(`${base(b.path) || "file"} · ${size(b.size || 0)}`));
+    a.append(el("span", null, `${base(b.path) || "file"} · ${size(b.size || 0)}`));
     return a;
   }
 
@@ -817,7 +858,7 @@
     const box = $("chips");
     box.replaceChildren();
     st.pending.forEach((p, i) => {
-      const c = el("div", "chip");
+      const c = el("div", "input-chip");
       if (p.url) {
         const img = el("img");
         img.src = p.url;
@@ -827,9 +868,10 @@
         ic.innerHTML = ICON.file;
         c.append(ic);
       }
-      const info = el("div");
-      info.append(el("div", "c-name", p.file.name || "file"), el("div", "c-size", size(p.file.size)));
-      const x = el("button", "x", "×");
+      const info = el("span", "c-name", p.file.name || "file");
+      const sz = el("span", "c-size", size(p.file.size));
+      const x = el("button", "x");
+      x.innerHTML = ICON.close;
       x.type = "button";
       x.title = "Remove";
       x.onclick = () => {
@@ -838,7 +880,7 @@
         renderChips();
         updateSend();
       };
-      c.append(info, x);
+      c.append(info, sz, x);
       box.append(c);
     });
   }
@@ -961,7 +1003,7 @@
   }
 
   function setDrawer(open) {
-    $("app").classList.toggle("drawer", open);
+    $("app").classList.toggle("drawer-open", open);
     $("scrim").hidden = !open;
   }
 
@@ -974,6 +1016,10 @@
     $("composer").addEventListener("submit", send);
     $("stop").onclick = stop;
     $("menu").onclick = () => setDrawer(true);
+    $("back").onclick = () => {
+      const s = curSession();
+      if (s && s.parent_session_id) select(st.cur.ws, s.parent_session_id);
+    };
     $("title").onclick = startRename;
     $("title-edit").addEventListener("keydown", (e) => {
       if (e.key === "Enter") { e.preventDefault(); finishRename(true); }

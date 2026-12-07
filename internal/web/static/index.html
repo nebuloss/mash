@@ -3,41 +3,45 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="theme-color" content="#16131c">
-<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#141218" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#fef7ff" media="(prefers-color-scheme: light)">
+<meta name="color-scheme" content="dark light">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>mash</title>
-<link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/assets/icon.svg">
+<link rel="icon" href="/assets/icon.svg?v={{V}}" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/assets/icon.svg?v={{V}}">
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="stylesheet" href="/assets/style.css">
-<script src="/assets/vendor/marked.umd.js" defer></script>
-<script src="/assets/vendor/purify.min.js" defer></script>
-<script src="/assets/app.js" defer></script>
+<link rel="stylesheet" href="/assets/style.css?v={{V}}">
+<script src="/assets/vendor/marked.umd.js?v={{V}}" defer></script>
+<script src="/assets/vendor/purify.min.js?v={{V}}" defer></script>
+<script src="/assets/app.js?v={{V}}" defer></script>
 </head>
 <body>
 <div id="app" class="app">
-  <aside id="sidebar" class="sidebar" aria-label="Sessions">
-    <div class="brand">
-      <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><use href="/assets/icon.svg#mark"/></svg>
-      <span class="brand-name">mash</span>
+  <aside id="sidebar" class="drawer" aria-label="Sessions">
+    <div class="drawer-head">
+      <img class="logo" src="/assets/icon.svg?v={{V}}" alt="">
+      <span class="brand">mash</span>
       <span id="conn" class="conn" title="Connecting…"></span>
     </div>
     <nav id="projects" class="projects"></nav>
-    <div class="sidebar-foot">
-      <button id="logout" class="foot-btn" type="button" title="Sign this device out">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l-5-5 5-5"/><path d="M5 12h11"/></svg>
-        <span>Sign out</span>
+    <div class="drawer-foot">
+      <button id="logout" class="nav-item" type="button">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4V5z"/></svg>
+        <span class="label">Sign out</span>
       </button>
     </div>
   </aside>
   <div id="scrim" class="scrim" hidden></div>
 
   <main class="main">
-    <header class="topbar">
+    <header class="appbar">
       <button id="menu" class="icon-btn menu-btn" type="button" aria-label="Sessions">
-        <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        <svg class="icon" viewBox="0 0 24 24"><path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg>
+      </button>
+      <button id="back" class="icon-btn" type="button" aria-label="Back to the main agent" hidden>
+        <svg class="icon" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
       </button>
       <div class="title-block">
         <div class="title-row">
@@ -48,6 +52,7 @@
       </div>
       <div id="status" class="status"></div>
     </header>
+    <div id="busybar" class="linear" hidden><div></div></div>
 
     <section id="chat" class="chat" aria-live="polite">
       <div id="messages" class="messages"></div>
@@ -57,18 +62,20 @@
     <form id="composer" class="composer" hidden>
       <div id="readonly" class="readonly-note" hidden></div>
       <div id="chips" class="chips"></div>
-      <div id="progress" class="progress" hidden><div></div></div>
+      <div id="progress" class="linear determinate" hidden><div></div></div>
       <div class="composer-row">
-        <label class="icon-btn attach" title="Attach photos or files">
-          <svg viewBox="0 0 24 24"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l9.2-9.2a3.7 3.7 0 0 1 5.2 5.2l-9.2 9.2a1.8 1.8 0 0 1-2.6-2.6l8.5-8.5"/></svg>
-          <input id="files" type="file" multiple hidden>
-        </label>
-        <textarea id="input" rows="1" placeholder="Message the agent…" enterkeyhint="send" autocomplete="off"></textarea>
-        <button id="stop" class="icon-btn stop" type="button" title="Stop the agent" hidden>
-          <svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+        <div class="field">
+          <label class="icon-btn attach" title="Attach photos or files">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M16.5 6v11.5c0 2.21-1.79 4-4 4s-4-1.79-4-4V5c0-1.38 1.12-2.5 2.5-2.5s2.5 1.12 2.5 2.5v10.5c0 .55-.45 1-1 1s-1-.45-1-1V6H10v9.5c0 1.38 1.12 2.5 2.5 2.5s2.5-1.12 2.5-2.5V5c0-2.21-1.79-4-4-4S7 2.79 7 5v12.5c0 3.04 2.46 5.5 5.5 5.5s5.5-2.46 5.5-5.5V6h-1.5z"/></svg>
+            <input id="files" type="file" multiple hidden>
+          </label>
+          <textarea id="input" rows="1" placeholder="Message the agent" enterkeyhint="send" autocomplete="off"></textarea>
+        </div>
+        <button id="stop" class="fab-sm stop" type="button" title="Stop the agent" hidden>
+          <svg class="icon" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg>
         </button>
-        <button id="send" class="send" type="submit" title="Send" disabled>
-          <svg viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
+        <button id="send" class="fab-sm send" type="submit" title="Send" disabled>
+          <svg class="icon" viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
         </button>
       </div>
     </form>
@@ -79,10 +86,10 @@
 
 <div id="login" class="login" hidden>
   <div class="login-card">
-    <svg class="logo big" viewBox="0 0 32 32" aria-hidden="true"><use href="/assets/icon.svg#mark"/></svg>
+    <img class="logo big" src="/assets/icon.svg?v={{V}}" alt="">
     <h1>mash</h1>
     <p>This device is not signed in.</p>
-    <p>In crush, type <code>!mash</code><br>(or run <code>mash</code> in a terminal on the machine),<br>then scan the QR code or open the link it prints.</p>
+    <p>In crush, type <code>!mash</code> (or run <code>mash</code> in a terminal on the machine), then scan the QR code or open the link it prints.</p>
   </div>
 </div>
 

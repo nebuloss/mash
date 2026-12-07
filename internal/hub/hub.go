@@ -1,10 +1,11 @@
 // Package hub relays crush's workspace events to connected browsers.
 //
-// Watching a workspace's event stream attaches mash to it as a client,
-// and crush keeps a workspace open while any client is attached. So the hub
-// only watches while at least one browser is connected, and gives its claims
-// back shortly after the last one leaves: crush can then close projects and
-// stop its server as it would without mash.
+// Watching a workspace's event stream attaches mash to it as a client, and
+// crush keeps a workspace open while any client is attached. mash must not
+// keep a project alive by itself, so it holds a workspace only while
+// another client (a crush terminal) is in it, and only while a browser is
+// connected at all. When the last terminal leaves a project, mash lets go
+// and crush closes it as if mash were not there.
 package hub
 
 import (
@@ -25,26 +26,39 @@ const (
 	pollEvery    = 3 * time.Second
 	releaseAfter = 30 * time.Second // How long streams outlive the last browser.
 	retryEvery   = 2 * time.Second
-	subBuffer    = 512
+	// settle is how long a fresh stream waits for crush to report the
+	// other clients before mash judges the workspace unwatched.
+	settle = 8 * time.Second
+	// recheck is how often mash looks again at a workspace nobody was in:
+	// a terminal may have picked a session since.
+	recheck  = 10 * time.Second
+	subBuffer = 512
 )
 
 // Hub fans crush events out to browser subscribers.
 type Hub struct {
-	crush    *crush.Client
-	clientID string
-
-	kick chan struct{} // Asks Run to poll now, e.g. when a browser connects.
+	crush *crush.Client
+	kick  chan struct{} // Asks Run to poll now, e.g. when a browser connects.
 
 	mu         sync.Mutex
 	subs       map[*Sub]struct{}
 	lastSub    time.Time // When the last browser left.
-	streams    map[string]context.CancelFunc
+	streams    map[string]*stream
+	idle       map[string]time.Time // Workspaces let go of, and when to look again.
 	workspaces []crush.Workspace
 	running    bool  // Whether a crush server answered the last poll.
 	lastErr    error // Why the last poll failed, if it did.
 	// views records which session each other client (a TUI) is viewing,
 	// per workspace: views[ws][clientID] = sessionID.
 	views map[string]map[string]string
+}
+
+// stream is mash's attachment to one workspace. Each has its own client
+// id, so mash can give one workspace back without dropping the others.
+type stream struct {
+	clientID string
+	since    time.Time
+	cancel   context.CancelFunc
 }
 
 // Sub is one browser's event feed.
@@ -56,17 +70,14 @@ type Sub struct {
 // New returns a hub for the crush server behind c.
 func New(c *crush.Client) *Hub {
 	return &Hub{
-		crush:    c,
-		clientID: newUUID(),
-		kick:     make(chan struct{}, 1),
-		subs:     map[*Sub]struct{}{},
-		streams:  map[string]context.CancelFunc{},
-		views:    map[string]map[string]string{},
+		crush:   c,
+		kick:    make(chan struct{}, 1),
+		subs:    map[*Sub]struct{}{},
+		streams: map[string]*stream{},
+		idle:    map[string]time.Time{},
+		views:   map[string]map[string]string{},
 	}
 }
-
-// ClientID is the id mash uses as a crush client.
-func (h *Hub) ClientID() string { return h.clientID }
 
 // Subscribe registers a browser. The returned feed starts with a snapshot
 // of the workspaces and what each TUI is viewing.
@@ -151,27 +162,42 @@ func (h *Hub) poll(ctx context.Context) {
 
 	h.mu.Lock()
 	running := err == nil
-	changed := running != h.running || !sameWorkspaces(ws, h.workspaces)
-	h.running, h.lastErr = running, err
 	if !running {
 		ws = nil
 	}
+	changed := running != h.running || !sameWorkspaces(ws, h.workspaces)
+	h.running, h.lastErr = running, err
 	h.workspaces = ws
-	// Start streams for new workspaces, stop those that closed.
+
 	live := map[string]bool{}
+	var release []string
+	now := time.Now()
 	for _, w := range ws {
 		live[w.ID] = true
-		if _, ok := h.streams[w.ID]; !ok {
-			sctx, scancel := context.WithCancel(ctx)
-			h.streams[w.ID] = scancel
-			go h.stream(sctx, w.ID)
+		st, ok := h.streams[w.ID]
+		switch {
+		case ok && len(h.views[w.ID]) == 0 && now.Sub(st.since) > settle:
+			// No terminal is in it: give it back, so crush can close it.
+			st.cancel()
+			release = append(release, st.clientID)
+			delete(h.streams, w.ID)
+			h.idle[w.ID] = now.Add(recheck)
+			changed = true
+		case !ok && now.After(h.idle[w.ID]):
+			delete(h.idle, w.ID)
+			h.startLocked(ctx, w.ID)
 		}
 	}
-	for id, stop := range h.streams {
+	for id, st := range h.streams {
 		if !live[id] {
-			stop()
+			st.cancel()
 			delete(h.streams, id)
 			delete(h.views, id)
+		}
+	}
+	for id := range h.idle {
+		if !live[id] {
+			delete(h.idle, id)
 		}
 	}
 	var snap []byte
@@ -179,6 +205,8 @@ func (h *Hub) poll(ctx context.Context) {
 		snap = h.snapshotLocked()
 	}
 	h.mu.Unlock()
+
+	h.release(release)
 	if err != nil && !errors.Is(err, crush.ErrNotRunning) {
 		slog.Warn("Listing crush workspaces failed", "error", err)
 	}
@@ -187,28 +215,44 @@ func (h *Hub) poll(ctx context.Context) {
 	}
 }
 
-// stopAll ends every stream and gives mash's claims back to crush.
-func (h *Hub) stopAll() {
-	h.mu.Lock()
-	had := len(h.streams) > 0
-	for id, stop := range h.streams {
-		stop()
-		delete(h.streams, id)
-	}
-	h.views = map[string]map[string]string{}
-	h.mu.Unlock()
-	if had {
+// startLocked attaches to a workspace. The caller holds mu.
+func (h *Hub) startLocked(ctx context.Context, ws string) {
+	sctx, cancel := context.WithCancel(ctx)
+	st := &stream{clientID: newUUID(), since: time.Now(), cancel: cancel}
+	h.streams[ws] = st
+	h.views[ws] = map[string]string{}
+	go h.run(sctx, ws, st.clientID)
+}
+
+// release gives claims back to crush.
+func (h *Hub) release(clientIDs []string) {
+	for _, id := range clientIDs {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := h.crush.ReleaseClient(ctx, h.clientID); err != nil && !errors.Is(err, crush.ErrNotRunning) {
+		if err := h.crush.ReleaseClient(ctx, id); err != nil && !errors.Is(err, crush.ErrNotRunning) {
 			slog.Debug("Releasing crush client failed", "error", err)
 		}
+		cancel()
 	}
 }
 
-func (h *Hub) stream(ctx context.Context, ws string) {
+// stopAll ends every stream and gives mash's claims back to crush.
+func (h *Hub) stopAll() {
+	h.mu.Lock()
+	var ids []string
+	for id, st := range h.streams {
+		st.cancel()
+		ids = append(ids, st.clientID)
+		delete(h.streams, id)
+	}
+	h.views = map[string]map[string]string{}
+	h.idle = map[string]time.Time{}
+	h.mu.Unlock()
+	h.release(ids)
+}
+
+func (h *Hub) run(ctx context.Context, ws, clientID string) {
 	for ctx.Err() == nil {
-		err := h.crush.Events(ctx, ws, h.clientID, func(ev json.RawMessage) { h.handle(ws, ev) })
+		err := h.crush.Events(ctx, ws, clientID, func(ev json.RawMessage) { h.handle(ws, clientID, ev) })
 		if ctx.Err() != nil {
 			return
 		}
@@ -244,7 +288,7 @@ type Out struct {
 	Views      map[string]map[string]string `json:"views,omitempty"`
 }
 
-func (h *Hub) handle(ws string, raw json.RawMessage) {
+func (h *Hub) handle(ws, own string, raw json.RawMessage) {
 	var ev envelope
 	if err := json.Unmarshal(raw, &ev); err != nil {
 		return
@@ -258,21 +302,32 @@ func (h *Hub) handle(ws string, raw json.RawMessage) {
 			ClientID  string `json:"client_id"`
 			SessionID string `json:"session_id"`
 		}
-		if json.Unmarshal(data, &cs) == nil && cs.ClientID != h.clientID {
-			h.mu.Lock()
-			if h.views[ws] == nil {
-				h.views[ws] = map[string]string{}
-			}
-			if cs.SessionID == "" || ev.Payload.Type == "deleted" {
-				delete(h.views[ws], cs.ClientID)
-			} else {
-				h.views[ws][cs.ClientID] = cs.SessionID
-			}
-			snap := h.snapshotLocked()
-			h.mu.Unlock()
-			h.broadcast(snap)
+		if json.Unmarshal(data, &cs) != nil || h.isOwn(cs.ClientID) || cs.ClientID == own {
 			return
 		}
+		h.mu.Lock()
+		if h.views[ws] == nil {
+			h.views[ws] = map[string]string{}
+		}
+		left := false
+		if cs.SessionID == "" || ev.Payload.Type == "deleted" {
+			delete(h.views[ws], cs.ClientID)
+			left = len(h.views[ws]) == 0
+		} else {
+			h.views[ws][cs.ClientID] = cs.SessionID
+		}
+		snap := h.snapshotLocked()
+		h.mu.Unlock()
+		h.broadcast(snap)
+		if left {
+			// The last terminal left: decide now rather than at the next
+			// poll, so the project closes promptly.
+			select {
+			case h.kick <- struct{}{}:
+			default:
+			}
+		}
+		return
 	case "lsp_event", "mcp_event", "skills_event", "config_changed", "update_available", "host_theme":
 		return // Not shown in mash.
 	}
@@ -283,8 +338,29 @@ func (h *Hub) handle(ws string, raw json.RawMessage) {
 	h.broadcast(b)
 }
 
+// isOwn reports whether a client id is one of mash's own attachments.
+func (h *Hub) isOwn(id string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, st := range h.streams {
+		if st.clientID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// snapshotLocked lists the workspaces where a terminal is viewing a
+// session. The others are closing, or have nobody in them yet; listing
+// them would make projects flicker as mash rechecks them.
 func (h *Hub) snapshotLocked() []byte {
-	o := Out{Kind: "snapshot", Running: h.running, Workspaces: h.workspaces, Views: h.views}
+	var shown []crush.Workspace
+	for _, w := range h.workspaces {
+		if _, ok := h.streams[w.ID]; ok && len(h.views[w.ID]) > 0 {
+			shown = append(shown, w)
+		}
+	}
+	o := Out{Kind: "snapshot", Running: h.running, Workspaces: shown, Views: h.views}
 	if h.lastErr != nil && !errors.Is(h.lastErr, crush.ErrNotRunning) {
 		o.Error = h.lastErr.Error()
 	}

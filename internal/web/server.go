@@ -2,8 +2,11 @@
 package web
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -22,6 +25,28 @@ import (
 
 //go:embed static
 var staticFS embed.FS
+
+// assetVersion fingerprints the embedded page files. The page links them
+// with ?v=<fingerprint>, so a browser can cache them for good and still
+// never mixes a new page with old styles or scripts after an upgrade.
+var assetVersion, indexHTML = func() (string, []byte) {
+	h := sha256.New()
+	_ = fs.WalkDir(staticFS, "static", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := staticFS.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		h.Write([]byte(p))
+		h.Write(b)
+		return nil
+	})
+	v := hex.EncodeToString(h.Sum(nil))[:12]
+	page, _ := staticFS.ReadFile("static/index.html")
+	return v, bytes.ReplaceAll(page, []byte("{{V}}"), []byte(v))
+}()
 
 // Server is mash's HTTP handler.
 type Server struct {
@@ -45,14 +70,15 @@ func New(c *crush.Client, h *hub.Hub, store Store, logins *Logins, maxUpload int
 	srv.mux.HandleFunc("GET /api/me", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]bool{"logged_in": srv.authed(r) != ""})
 	})
-	srv.mux.Handle("GET /assets/", http.StripPrefix("/assets/", cacheFor(time.Hour, files)))
+	srv.mux.Handle("GET /assets/", http.StripPrefix("/assets/", assetCache(files)))
 	srv.mux.HandleFunc("GET /manifest.webmanifest", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/manifest+json")
 		http.ServeFileFS(w, r, static, "manifest.webmanifest")
 	})
 	srv.mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
-		http.ServeFileFS(w, r, static, "index.html")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write(indexHTML)
 	})
 
 	srv.mux.HandleFunc("GET /api/events", srv.requireAuth(srv.handleEvents))
@@ -81,10 +107,15 @@ func (srv *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	srv.mux.ServeHTTP(w, r)
 }
 
-func cacheFor(d time.Duration, h http.Handler) http.Handler {
-	v := "public, max-age=" + strconv.Itoa(int(d/time.Second))
+// assetCache lets browsers keep fingerprinted files for good, and makes
+// them check anything else.
+func assetCache(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", v)
+		if r.URL.Query().Get("v") == assetVersion {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
 		h.ServeHTTP(w, r)
 	})
 }
