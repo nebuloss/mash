@@ -221,11 +221,11 @@
     if (!d) return;
     if (m.type === "session") {
       if (isChild(d.id)) st.children.set(d.id, d);
-      const list = st.sessions[m.ws] || (st.sessions[m.ws] = []);
-      const i = list.findIndex((s) => s.id === d.id);
-      if (m.op === "deleted") { if (i >= 0) list.splice(i, 1); }
-      else if (i >= 0) list[i] = d;
-      else list.push(d);
+      if (m.op === "deleted") {
+        const list = st.sessions[m.ws] || [];
+        const i = list.findIndex((s) => s.id === d.id);
+        if (i >= 0) list.splice(i, 1);
+      } else upsertSession(m.ws, d);
       renderSidebar();
       if (isCur(m.ws, d.id)) { renderHeader(); renderComposer(); renderTyping(); }
       if (st.cur && m.ws === st.cur.ws && d.parent_session_id === st.cur.sid) updateSubCard(d.id);
@@ -259,6 +259,14 @@
     }
     renderSidebar();
     if (!st.cur) pickDefault();
+  }
+
+  // Add a session to a project's list, or update it if it is there.
+  function upsertSession(ws, s) {
+    const list = st.sessions[ws] || (st.sessions[ws] = []);
+    const i = list.findIndex((x) => x.id === s.id);
+    if (i >= 0) list[i] = { ...list[i], ...s };
+    else list.push(s);
   }
 
   // The default view is the session a TUI is showing, else the newest.
@@ -341,14 +349,20 @@
     }
   }
 
+  let creating = false;
   async function newSession(ws) {
+    if (creating) return;
+    creating = true;
     try {
       const s = await api(`/api/ws/${ws}/sessions`, { method: "POST" });
-      (st.sessions[ws] = st.sessions[ws] || []).push(s);
+      // The live "created" event may have added it already.
+      upsertSession(ws, s);
       select(ws, s.id);
       $("input").focus();
     } catch (e) {
       toast("Could not start a session: " + e.message, true);
+    } finally {
+      creating = false;
     }
   }
 
@@ -1085,9 +1099,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ title }),
       });
-      const list = st.sessions[ws] || [];
-      const i = list.findIndex((x) => x.id === sid);
-      if (i >= 0) list[i] = { ...list[i], ...saved };
+      upsertSession(ws, saved);
       renderSidebar();
       renderHeader();
     } catch (e) {
