@@ -1441,23 +1441,51 @@
       b.innerHTML = ICON[icon];
       b.title = label + "\n" + desc;
       b.setAttribute("aria-label", label);
-      b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); procAction(ps, action); };
+      b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); procAction(id, action); };
       return b;
     };
     ctl.append(suspended ? btn("play", "Resume", "resume") : btn("pause", "Suspend", "suspend"), btn("stop", "Stop this command", "stop", "danger"));
   }
 
-  async function procAction(ps, action) {
-    if (!st.cur) return;
-    const ws = st.cur.ws;
-    const res = await Promise.allSettled(ps.map((p) => api(`/api/ws/${ws}/procs/${p.pid}`, {
+  // Crush's shell runs inside crush: a script's loops and builtins have no
+  // process of their own, only the programs it starts, one after another.
+  // An action applies to the call's current processes, looked up again
+  // when they ended meanwhile; stopping keeps killing what the call starts
+  // for a few seconds, so a loop runs out instead of carrying on.
+  st.stopping = new Map(); // call id -> until when its new processes die
+
+  function signalProcs(ws, ps, action) {
+    return Promise.allSettled(ps.map((p) => api(`/api/ws/${ws}/procs/${p.pid}`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }),
     })));
-    const bad = res.find((r) => r.status === "rejected");
-    if (bad) toast(bad.reason.message, true);
+  }
+
+  async function procAction(id, action) {
+    if (!st.cur) return;
+    const ws = st.cur.ws;
+    if (action === "stop") st.stopping.set(id, Date.now() + 5000);
+    let bad = null;
+    for (let i = 0; i < 3; i++) {
+      const ps = st.procByCall.get(id) || [];
+      if (!ps.length) { bad = null; break; }
+      const res = await signalProcs(ws, ps, action);
+      bad = res.find((r) => r.status === "rejected");
+      if (!bad) break;
+      await loadProcs(); // It moved on to its next program: catch that one.
+    }
+    if (bad && action !== "stop") toast(bad.reason.message, true);
     else toast({ suspend: "Suspended.", resume: "Resumed.", stop: "Stopped the command." }[action]);
     setTimeout(loadProcs, 200);
-    if (action === "stop") setTimeout(loadProcs, 3500);
+    if (action === "stop") stopSweep();
+  }
+
+  async function stopSweep() {
+    while (st.cur && [...st.stopping.values()].some((t) => t > Date.now())) {
+      await new Promise((r) => setTimeout(r, 300));
+      await loadProcs();
+    }
+    st.stopping.clear();
+    setTimeout(loadProcs, 1000);
   }
 
   async function loadProcs() {
@@ -1469,6 +1497,10 @@
       st.procs = l;
     } catch { st.procs = []; }
     attributeProcs();
+    for (const [id, until] of st.stopping) {
+      const ps = st.procByCall.get(id);
+      if (until > Date.now() && ps && ps.length) signalProcs(st.cur.ws, ps, "stop");
+    }
   }
   setInterval(() => {
     if (!st.cur || document.visibilityState !== "visible") return;
