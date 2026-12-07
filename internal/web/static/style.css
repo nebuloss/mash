@@ -626,3 +626,17 @@ body.drag-select, body.drag-select * { cursor: ns-resize !important; }
 .selcount { flex: 1; font: 500 14px/20px var(--font); }
 .selbar .text-btn { padding: 6px 16px; }
 .selbar .text-btn:disabled { opacity: .5; }
+
+/* Copy buttons on messages and tool output */
+.msg-meta { display: flex; align-items: center; gap: 6px; }
+.msg.user .msg-meta { justify-content: flex-end; }
+.msg-act {
+  width: 28px; height: 28px; border: 0; border-radius: 50%; background: none; color: var(--on-surface-variant);
+  display: grid; place-items: center; cursor: pointer; opacity: .55; transition: opacity .15s, background .15s; flex: none;
+}
+.msg-act .icon { width: 16px; height: 16px; }
+.msg-act:hover, .msg-act:focus-visible { opacity: 1; background: color-mix(in srgb, var(--on-surface) 10%, transparent); }
+.msg:hover .msg-act { opacity: .9; }
+@media (hover: none) { .msg-act { opacity: .8; width: 36px; height: 36px; } }
+.tool-body .t-label { display: flex; align-items: center; justify-content: space-between; padding-right: 6px; }
+.tool-body .t-label .msg-act { width: 26px; height: 26px; margin: 2px 0; }

@@ -467,7 +467,7 @@
 
   // ---- Selecting chats ------------------------------------------------
   function chatKeys() {
-    return [...document.querySelectorAll("#projects .chat-row")].map((r) => {
+    return [...document.querySelectorAll("#projects .chat-row, #projects .sub-row")].map((r) => {
       const i = treeIndex.get(r.dataset.key);
       return i && i.ws + "/" + i.s.id;
     }).filter(Boolean);
@@ -502,7 +502,7 @@
       // Starting a selection takes the chat you were on along, as file
       // managers do: click A, Ctrl+click B selects both.
       if (!sel.set.size && !sel.mode) {
-        const from = sel.anchor || (st.cur && !isChild(st.cur.sid) ? keyOf(st.cur.ws, st.cur.sid) : null);
+        const from = sel.anchor || (st.cur ? keyOf(st.cur.ws, st.cur.sid) : null);
         if (from && from !== key && chatKeys().includes(from)) sel.set.add(from);
       }
       toggleSel(key);
@@ -525,7 +525,7 @@
       if (!dragging && Math.abs(ev.clientY - y0) < 6) return;
       if (!dragging) { dragging = true; document.body.classList.add("drag-select"); }
       const under = document.elementFromPoint(ev.clientX, ev.clientY);
-      const row = under && under.closest("#projects .chat-row");
+      const row = under && under.closest("#projects .chat-row, #projects .sub-row");
       const info = row && treeIndex.get(row.dataset.key);
       if (!info) return;
       selectRange(startKey, info.ws + "/" + info.s.id, false);
@@ -542,12 +542,24 @@
     addEventListener("mouseup", up);
   }
 
+  function sessionOf(ws, sid) {
+    return (st.sessions[ws] || []).find((x) => x.id === sid) || st.children.get(sid);
+  }
+  // Forget a deleted session everywhere the page keeps it.
+  function forgetSession(ws, sid) {
+    st.sessions[ws] = (st.sessions[ws] || []).filter((x) => x.id !== sid);
+    st.children.delete(sid);
+    for (const [cid, c] of st.children) if (c.parent_session_id === sid) st.children.delete(cid);
+    sel.set.delete(ws + "/" + sid);
+    if (isCur(ws, sid)) { st.cur = null; st.msgs.clear(); $("messages").replaceChildren(); }
+  }
+
   function renderSelbar() {
     const bar = $("selbar");
     // Drop chats that went away.
     for (const k of [...sel.set]) {
       const [ws, sid] = k.split("/");
-      if (!(st.sessions[ws] || []).some((x) => x.id === sid)) sel.set.delete(k);
+      if (!sessionOf(ws, sid)) sel.set.delete(k);
     }
     bar.hidden = !sel.set.size && !sel.mode;
     if (bar.hidden) return;
@@ -558,12 +570,14 @@
   async function deleteSelected() {
     const picked = [...sel.set].map((k) => {
       const [ws, sid] = k.split("/");
-      return { ws, s: (st.sessions[ws] || []).find((x) => x.id === sid) };
+      return { ws, s: sessionOf(ws, sid) };
     }).filter((x) => x.s);
+    const kids = picked.filter((x) => x.s.parent_session_id).length;
     if (!picked.length) return;
     const names = picked.slice(0, 4).map((x) => "“" + (x.s.title || "New chat") + "”").join(", ") + (picked.length > 4 ? ` and ${picked.length - 4} more` : "");
+    const what = kids === picked.length ? "subagent chat" : kids ? "item" : "chat";
     const yes = await confirmDialog({
-      title: picked.length === 1 ? "Delete this chat?" : `Delete ${picked.length} chats?`,
+      title: picked.length === 1 ? `Delete this ${what}?` : `Delete ${picked.length} ${what}s?`,
       text: `${names} will be deleted with all their messages. This cannot be undone.`,
       ok: picked.length === 1 ? "Delete" : `Delete ${picked.length}`, icon: "del", danger: true,
     });
@@ -572,8 +586,7 @@
     for (const { ws, s } of picked) {
       try {
         await api(`/api/ws/${ws}/sessions/${encodeURIComponent(s.id)}`, { method: "DELETE" });
-        st.sessions[ws] = (st.sessions[ws] || []).filter((x) => x.id !== s.id);
-        if (isCur(ws, s.id)) { st.cur = null; st.msgs.clear(); $("messages").replaceChildren(); }
+        forgetSession(ws, s.id);
       } catch { failed++; }
     }
     sel.set.clear();
@@ -636,11 +649,13 @@
   }
 
   function subRow(ws, k) {
-    const b = el("div", "tree-row sub-row state" + (isCur(ws, k.id) ? " active" : ""));
+    const picked = sel.set.has(ws + "/" + k.id);
+    const b = el("div", "tree-row sub-row state" + (isCur(ws, k.id) ? " active" : "") + (picked ? " selected" : ""));
     b.dataset.key = "s:" + k.id;
     b.tabIndex = -1;
     b.setAttribute("role", "treeitem");
-    b.insertAdjacentHTML("beforeend", ICON.botSm);
+    b.setAttribute("aria-selected", String(picked));
+    b.insertAdjacentHTML("beforeend", picked ? ICON.checkBox : ICON.botSm);
     b.dataset.sid = k.id;
     const label = el("span", "label", k.title || "Subagent");
     label.ondblclick = (e) => { e.stopPropagation(); e.preventDefault(); rename(ws, k); };
@@ -648,7 +663,8 @@
     b.title = k.title || "Subagent";
     onMenu(b, () => subMenu(ws, k));
     if (k.is_busy) b.append(el("span", "spinner"));
-    b.onclick = () => select(ws, k.id);
+    b.onclick = (e) => chatClick(e, ws, k);
+    b.addEventListener("mousedown", (e) => dragStart(e, ws, k));
     return b;
   }
 
@@ -844,7 +860,10 @@
           wrap.append(shellNode(p.data));
         }
       }
-      wrap.append(el("div", "msg-meta", timeOf(m.created_at)));
+      const um = el("div", "msg-meta");
+      um.append(document.createTextNode(timeOf(m.created_at)));
+      if (messageText(m)) um.append(copyButton(() => messageText(m), "Copy message"));
+      wrap.append(um);
       return wrap;
     }
 
@@ -889,9 +908,26 @@
     if (!wrap.childElementCount && fin) { wrap.hidden = true; return wrap; } // An empty step.
     if (fin && fin.data.reason !== "tool_use") {
       const meta = [m.model_name || m.model, timeOf(m.updated_at || m.created_at)].filter(Boolean).join(" · ");
-      wrap.append(el("div", "msg-meta", meta));
+      const am = el("div", "msg-meta");
+      am.append(document.createTextNode(meta));
+      // The copy button copies the whole turn's text, not just this step.
+      if (turnText(m)) am.append(copyButton(() => turnText(m), "Copy answer"));
+      wrap.append(am);
     }
     return wrap;
+  }
+
+  // The text the agent wrote in the turn that ends with m: its steps since
+  // the last user message, joined.
+  function turnText(m) {
+    const list = ordered();
+    let i = list.findIndex((x) => x.id === m.id);
+    const parts = [];
+    for (; i >= 0 && list[i].role === "assistant"; i--) {
+      const t = messageText(list[i]);
+      if (t) parts.unshift(t);
+    }
+    return parts.join("\n\n");
   }
 
   function timeOf(ts) {
@@ -951,6 +987,7 @@
     const r = st.results.get(call.id);
     const done = !!r;
     const node = details("tool:" + call.id, "tool" + (done ? (r.is_error ? " err" : " ok") : ""), [], null);
+    node.dataset.call = call.id;
     const sum = node.querySelector("summary");
     const chevBox = document.createElement("span");
     chevBox.innerHTML = ICON.chevDown;
@@ -967,7 +1004,9 @@
     const input = parseJSON(call.input);
     const longInput = input && (input.content || input.new_string || input.prompt || input.command);
     if (longInput && String(longInput).length > 80) {
-      body.append(el("div", "t-label", "input"), el("pre", null, String(longInput)));
+      const lab = el("div", "t-label", "input");
+      lab.append(copyButton(() => String(longInput), "Copy input"));
+      body.append(lab, el("pre", null, String(longInput)));
     }
     if (r) {
       if (r.data && r.mime_type && r.mime_type.startsWith("image/")) {
@@ -981,7 +1020,11 @@
         if (meta && typeof meta.output === "string") out = meta.output || out;
         out = out.replace(/\n*<cwd>[^<]*<\/cwd>\s*$/, "");
       }
-      if (out.trim()) body.append(el("div", "t-label", r.is_error ? "error" : "output"), el("pre", null, out.length > 20000 ? out.slice(0, 20000) + "\n…" : out));
+      if (out.trim()) {
+        const lab = el("div", "t-label", r.is_error ? "error" : "output");
+        lab.append(copyButton(() => out, "Copy output"));
+        body.append(lab, el("pre", null, out.length > 20000 ? out.slice(0, 20000) + "\n…" : out));
+      }
     }
     if (body.childElementCount) node.append(body);
     return node;
@@ -1666,12 +1709,7 @@
 
   function chatMenu(ws, s) {
     const key = ws + "/" + s.id;
-    if (sel.set.size > 1 && sel.set.has(key)) {
-      return [
-        { icon: "del", label: `Delete ${sel.set.size} chats…`, kbd: "Del", danger: true, run: deleteSelected },
-        { icon: "close", label: "Clear selection", kbd: "Esc", run: clearSel },
-      ];
-    }
+    if (sel.set.size > 1 && sel.set.has(key)) return selectionMenu();
     const items = [
       { icon: "open", label: "Open", kbd: "Enter", run: () => select(ws, s.id) },
       { icon: "edit", label: "Rename…", kbd: "F2", run: () => renameSession(ws, s) },
@@ -1686,11 +1724,22 @@
   }
 
   function subMenu(ws, k) {
+    const key = ws + "/" + k.id;
+    if (sel.set.size > 1 && sel.set.has(key)) return selectionMenu();
     const items = [{ icon: "open", label: "Watch", kbd: "Enter", run: () => select(ws, k.id) }];
     if (k.is_busy) items.push({ icon: "stop", label: "Stop this subagent", run: () => stopSession(ws, k.id) });
     items.push({ icon: "edit", label: "Rename…", kbd: "F2", run: () => renameSession(ws, k) });
-    items.push("-", { icon: "copy", label: "Copy title", run: () => copyText(k.title || "") });
+    items.push("-", { icon: "selectIcon", label: sel.set.has(key) ? "Unselect" : "Select", kbd: "Ctrl+click", run: () => { toggleSel(key); sel.mode = matchMedia("(hover: none)").matches && sel.set.size > 0; renderSidebar(); } });
+    items.push({ icon: "copy", label: "Copy title", run: () => copyText(k.title || "") });
+    items.push({ icon: "del", label: "Delete subagent chat…", kbd: "Del", danger: true, run: () => deleteSession(ws, k) });
     return items;
+  }
+
+  function selectionMenu() {
+    return [
+      { icon: "del", label: `Delete ${sel.set.size} selected…`, kbd: "Del", danger: true, run: deleteSelected },
+      { icon: "close", label: "Clear selection", kbd: "Esc", run: clearSel },
+    ];
   }
 
   function projectMenu(w) {
@@ -1713,25 +1762,107 @@
   function renameSession(ws, s) { rename(ws, s); }
 
   async function deleteSession(ws, s) {
+    const child = !!s.parent_session_id;
     const yes = await confirmDialog({
-      title: "Delete this chat?",
+      title: child ? "Delete this subagent chat?" : "Delete this chat?",
       text: `"${s.title || "New chat"}" and all its messages will be deleted. This cannot be undone.`,
       ok: "Delete", icon: "del", danger: true,
     });
     if (!yes) return;
     try {
       await api(`/api/ws/${ws}/sessions/${encodeURIComponent(s.id)}`, { method: "DELETE" });
-      st.sessions[ws] = (st.sessions[ws] || []).filter((x) => x.id !== s.id);
-      if (isCur(ws, s.id)) { st.cur = null; st.msgs.clear(); $("messages").replaceChildren(); renderHeader(); renderComposer(); renderEmpty(); pickDefault(); }
+      const parent = s.parent_session_id;
+      const wasOpen = isCur(ws, s.id);
+      forgetSession(ws, s.id);
+      if (wasOpen) {
+        // Deleting the subagent you watch takes you back to its chat.
+        if (parent) select(ws, parent);
+        else { renderHeader(); renderComposer(); renderEmpty(); pickDefault(); }
+      }
       renderSidebar();
     } catch (e) { toast("Could not delete: " + e.message, true); }
   }
 
-  function copyText(t) {
-    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(
-      () => toast("Copied"),
-      () => toast("Copying needs HTTPS here"),
-    );
+  // The clipboard API needs HTTPS; mash usually runs on plain HTTP on the
+  // LAN, where the older copy command still works.
+  function writeClipboard(t) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(t);
+    return new Promise((resolve, reject) => {
+      const ta = document.createElement("textarea");
+      ta.value = t;
+      ta.setAttribute("readonly", "");
+      ta.style.cssText = "position:fixed;top:0;left:0;opacity:0;pointer-events:none";
+      const active = document.activeElement;
+      document.body.append(ta);
+      ta.select();
+      ta.setSelectionRange(0, t.length);
+      let ok = false;
+      try { ok = document.execCommand("copy"); } catch {}
+      ta.remove();
+      if (active && active.focus) active.focus({ preventScroll: true });
+      ok ? resolve() : reject(new Error("copy refused"));
+    });
+  }
+  function copyText(t, what = "Copied") {
+    writeClipboard(t).then(() => toast(what), () => toast("Could not copy; select the text instead", true));
+  }
+
+  // The text of a message, as markdown.
+  function messageText(m) {
+    return (m.parts || []).filter((p) => p.type === "text" && p.data.text).map((p) => p.data.text).join("\n\n").trim();
+  }
+
+  // Right click in the chat: copy what is under the pointer.
+  function messageMenu(e) {
+    const msgEl = e.target.closest(".msg");
+    if (!msgEl || e.target.closest("a, input, textarea")) return;
+    const m = st.msgs.get(msgEl.dataset.id);
+    const items = [];
+    const selText = String(getSelection() || "").trim();
+    if (selText) items.push({ icon: "copy", label: "Copy selection", kbd: "Ctrl+C", run: () => copyText(selText) });
+    const pre = e.target.closest("pre");
+    if (pre) items.push({ icon: "copy", label: "Copy code", run: () => copyText((pre.querySelector("code") || pre).innerText.replace(/\nCopy$/, ""), "Code copied") });
+    const tool = e.target.closest(".tool");
+    if (tool && tool.dataset.call) {
+      const r = st.results.get(tool.dataset.call);
+      const call = findCall(tool.dataset.call);
+      if (r && r.content) items.push({ icon: "copy", label: "Copy output", run: () => copyText(toolOutput(call, r), "Output copied") });
+      if (call) {
+        const arg = toolArg(call.name, call.input);
+        if (arg) items.push({ icon: "copy", label: call.name === "bash" ? "Copy command" : "Copy argument", run: () => copyText(arg) });
+      }
+    }
+    const img = e.target.closest("img");
+    if (img && img.src) items.push({ icon: "open", label: "Open image", run: () => window.open(img.src, "_blank", "noopener") });
+    const text = m && messageText(m);
+    if (text) items.push({ icon: "copy", label: "Copy message", run: () => copyText(text, "Message copied") });
+    if (!items.length) return;
+    e.preventDefault();
+    openMenu(e.clientX, e.clientY, items);
+  }
+
+  function findCall(id) {
+    for (const m of st.msgs.values()) for (const p of m.parts || []) if (p.type === "tool_call" && p.data.id === id) return p.data;
+    return null;
+  }
+  function toolOutput(call, r) {
+    let out = r.content || "";
+    if (call && call.name === "bash") {
+      const meta = parseJSON(r.metadata);
+      if (meta && typeof meta.output === "string") out = meta.output || out;
+      out = out.replace(/\n*<cwd>[^<]*<\/cwd>\s*$/, "");
+    }
+    return out;
+  }
+
+  function copyButton(text, label = "Copy") {
+    const b = el("button", "msg-act");
+    b.type = "button";
+    b.title = label;
+    b.setAttribute("aria-label", label);
+    b.innerHTML = ICON.copy;
+    b.onclick = (e) => { e.stopPropagation(); copyText(text(), "Copied"); };
+    return b;
   }
 
   // ---- Keyboard ---------------------------------------------------------
@@ -1835,11 +1966,11 @@
       else { st.shutChats.add(info.s.id); st.openChats.delete(info.s.id); }
       renderSidebar();
     };
-    const chatKey = info.kind === "c" ? info.ws + "/" + info.s.id : null;
+    const chatKey = info.kind === "c" || info.kind === "s" ? info.ws + "/" + info.s.id : null;
     if (e.shiftKey && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
       const step = e.key === "ArrowDown" ? 1 : -1;
       let j = i + step;
-      while (rows[j] && !rows[j].classList.contains("chat-row")) j += step;
+      while (rows[j] && !rows[j].matches(".chat-row, .sub-row")) j += step;
       const next = rows[j] && treeIndex.get(rows[j].dataset.key);
       if (next) {
         if (!sel.anchor && chatKey) sel.anchor = chatKey;
@@ -1855,6 +1986,10 @@
     if ((e.ctrlKey || e.metaKey) && e.key === "a") {
       const ws = info.kind === "p" ? info.w.id : info.ws;
       for (const s of st.sessions[ws] || []) if (!s.parent_session_id) sel.set.add(ws + "/" + s.id);
+      for (const r of $("projects").querySelectorAll(".sub-row")) {
+        const i2 = treeIndex.get(r.dataset.key);
+        if (i2 && i2.ws === ws) sel.set.add(ws + "/" + i2.s.id);
+      }
       renderSidebar();
       e.preventDefault();
       e.stopPropagation();
@@ -1890,7 +2025,7 @@
       case "Delete":
       case "Backspace":
         if (sel.set.size && (!chatKey || sel.set.has(chatKey) || sel.set.size > 1)) deleteSelected();
-        else if (info.kind === "c") deleteSession(info.ws, info.s);
+        else if (info.kind === "c" || info.kind === "s") deleteSession(info.ws, info.s);
         break;
       case "ContextMenu":
         menuAt(row, info.kind === "p" ? projectMenu(info.w) : info.kind === "c" ? chatMenu(info.ws, info.s) : subMenu(info.ws, info.s));
@@ -2181,11 +2316,12 @@
       if (!b) return;
       const code = b.parentElement.querySelector("code") || b.parentElement;
       const text = code.innerText.replace(/\nCopy$/, "");
-      (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(
+      writeClipboard(text).then(
         () => { b.textContent = "Copied"; setTimeout(() => (b.textContent = "Copy"), 1200); },
-        () => toast("Copy needs HTTPS; select the text instead"),
+        () => toast("Could not copy; select the text instead", true),
       );
     });
+    $("messages").addEventListener("contextmenu", messageMenu);
 
     // Keep the "5m ago" times fresh.
     setInterval(() => { if (st.workspaces.length) renderSidebar(); }, 60000);
