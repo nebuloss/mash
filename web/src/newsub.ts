@@ -124,13 +124,15 @@ export class NewSubagent {
     }];
     for (const p of this.models || []) {
       for (const m of p.models) {
+        // Crush's names repeat the id after a " · ".
+        const name = (m.name || m.id).split(' · ')[0] || m.id;
         items.push({
           icon: d.model === m.id && d.provider === p.id ? 'checkBox' : 'selectIcon',
-          label: `${m.name || m.id} · ${p.name || p.id}`,
+          label: (this.models || []).length > 1 ? `${name} (${p.name || p.id})` : name,
           run: () => {
             d.model = m.id;
             d.provider = p.id;
-            d.modelName = m.name || m.id;
+            d.modelName = name;
             this.renderChips();
           },
         });
