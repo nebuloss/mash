@@ -18,8 +18,10 @@ export class Diff {
   /** The lines of a against b, by longest common subsequence. */
   static lines(a: string, b: string): DiffLine[] {
     // No text is no lines (a new or emptied file), not one empty line.
-    const x = a === '' ? [] : a.split('\n');
-    const y = b === '' ? [] : b.split('\n');
+    // A final newline ends the last line; it does not start another.
+    const split = (s: string): string[] => (s === '' ? [] : s.replace(/\n$/, '').split('\n'));
+    const x = split(a);
+    const y = split(b);
     // Common head and tail first: an edit usually touches a few lines.
     let head = 0;
     while (head < x.length && head < y.length && x[head] === y[head]) head++;
@@ -48,10 +50,11 @@ export class Diff {
         if (i < n && j < m && xs[i] === ys[j]) {
           out.push({ op: ' ', text: xs[i++] ?? '' });
           j++;
-        } else if (j < m && (i >= n || (lcs[i * w + j + 1] ?? 0) >= (lcs[(i + 1) * w + j] ?? 0))) {
-          out.push({ op: '+', text: ys[j++] ?? '' });
-        } else {
+        } else if (i < n && (j >= m || (lcs[(i + 1) * w + j] ?? 0) >= (lcs[i * w + j + 1] ?? 0))) {
+          // Removed lines first, as diffs read.
           out.push({ op: '-', text: xs[i++] ?? '' });
+        } else {
+          out.push({ op: '+', text: ys[j++] ?? '' });
         }
       }
     }
@@ -65,7 +68,8 @@ export class Diff {
     for (const l of diff.split('\n')) {
       if (l.startsWith('+++') || l.startsWith('---') || l.startsWith('diff ') || l.startsWith('index ')) continue;
       if (l.startsWith('@@')) {
-        out.push({ op: ' ', text: '⋯' });
+        // Between hunks only: the first one needs no gap mark.
+        if (out.length) out.push({ op: ' ', text: '⋯' });
         continue;
       }
       const c = l[0];

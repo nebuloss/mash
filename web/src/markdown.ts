@@ -10,6 +10,18 @@ import { el } from './dom';
 export class Markdown {
   private readonly cache = new Map<string, string>();
 
+  static {
+    // HTML written in a message shows as text: "reply with <answer>" keeps
+    // its <answer>, and nothing in a message can be markup.
+    marked.use({
+      renderer: {
+        html(token: { text: string }): string {
+          return Markdown.escape(token.text);
+        },
+      },
+    });
+  }
+
   /** HTML for text. cache: false for text still being written. */
   html(text: string, cache = true): string {
     if (!text) return '';

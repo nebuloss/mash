@@ -145,7 +145,7 @@ export class Composer {
     ui.chips.hidden = child;
     ui.stop.hidden = !what.length || child;
     ui.stop.title = app.stopper.title(what);
-    ui.input.placeholder = s?.is_busy ? 'Queue a message for the agent' : 'Message the agent · / commands · ! shell';
+    ui.input.placeholder = s?.is_busy ? (Ui.narrow() ? 'Queue a message' : 'Queue a message for the agent') : Ui.narrow() ? 'Message · / · !' : 'Message the agent · / commands · ! shell';
     this.updateSend();
   }
 
