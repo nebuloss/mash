@@ -60,3 +60,22 @@ func StripMessages(ms []json.RawMessage) []json.RawMessage {
 	}
 	return out
 }
+
+// DropBusy removes is_busy from a session event. Crush computes it only
+// when a session is read over REST; its events always say false, which
+// would mark a working chat idle at every step of its run.
+func DropBusy(raw json.RawMessage) json.RawMessage {
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return raw
+	}
+	if _, ok := m["is_busy"]; !ok {
+		return raw
+	}
+	delete(m, "is_busy")
+	out, err := json.Marshal(m)
+	if err != nil {
+		return raw
+	}
+	return out
+}

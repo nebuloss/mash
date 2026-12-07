@@ -46,3 +46,15 @@ func TestStripMessageLeavesOthersAlone(t *testing.T) {
 		t.Error("unparseable input changed")
 	}
 }
+
+func TestDropBusy(t *testing.T) {
+	t.Parallel()
+	got := string(DropBusy(json.RawMessage(`{"id":"s1","is_busy":false,"title":"t"}`)))
+	if got != `{"id":"s1","title":"t"}` {
+		t.Fatalf("got %s", got)
+	}
+	in := `{"id":"s1"}`
+	if got := string(DropBusy(json.RawMessage(in))); got != in {
+		t.Fatalf("changed a session without is_busy: %s", got)
+	}
+}

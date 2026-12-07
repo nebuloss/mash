@@ -101,6 +101,25 @@ export class Store {
     else this.upsert(ws, s);
   }
 
+  /**
+   * Marks a session working or not; true when that changed. Crush's live
+   * session events do not say, so the page follows the agent's messages
+   * and run_complete, and checks over REST now and then.
+   */
+  setBusy(ws: string, sid: string, busy: boolean): boolean {
+    const s = this.sessionOf(ws, sid);
+    if (!s || !!s.is_busy === busy) return false;
+    s.is_busy = busy;
+    return true;
+  }
+
+  /** The sessions shown as working in a project, subagents included. */
+  busySessions(ws: string): string[] {
+    const out = (this.sessions[ws] || []).filter((s) => s.is_busy).map((s) => s.id);
+    for (const k of this.children.values()) if (k.is_busy) out.push(k.id);
+    return out;
+  }
+
   /** Forgets a deleted session everywhere, with its subagents. */
   forget(ws: string, sid: string): void {
     this.sessions[ws] = (this.sessions[ws] || []).filter((x) => x.id !== sid);

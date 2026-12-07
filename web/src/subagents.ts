@@ -12,15 +12,7 @@ import type { Message, Session } from './types';
  * subagents out, so their sessions are read one by one.
  */
 export class Subagents {
-  constructor(private readonly app: MashApp) {
-    // Crush does not always say when a subagent ends: read the ones shown
-    // as working again now and then.
-    setInterval(() => {
-      const cur = app.store.cur;
-      if (!cur || document.visibilityState !== 'visible') return;
-      for (const k of app.store.children.values()) if (k.is_busy) void app.refreshSession(cur.ws, k.id);
-    }, 5000);
-  }
+  constructor(private readonly app: MashApp) {}
 
   private get store(): Store {
     return this.app.store;

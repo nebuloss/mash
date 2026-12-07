@@ -68,6 +68,7 @@ export class MashApp {
     this.ui.scrim.onclick = () => this.ui.setDrawer(false);
     this.ui.stop.onclick = () => this.stopper.stopCurrent();
     this.ui.logout.onclick = () => void this.signOut();
+    setInterval(() => this.watchBusy(), 5000);
   }
 
   async start(): Promise<void> {
@@ -127,7 +128,8 @@ export class MashApp {
     if (!d) return;
     if (m.type === 'session') {
       const s = d as Session;
-      if (Store.isChild(s.id)) store.children.set(s.id, s);
+      // Merged: the event leaves out what only REST reads say (is_busy).
+      if (Store.isChild(s.id)) store.children.set(s.id, { ...store.children.get(s.id), ...s });
       if (m.op === 'deleted') {
         const list = store.sessions[m.ws] || [];
         const i = list.findIndex((x) => x.id === s.id);
@@ -140,6 +142,8 @@ export class MashApp {
       if (!store.cur) this.pickDefault();
     } else if (m.type === 'message') {
       const msg = d as Message;
+      // An answer being written: its session works.
+      if (msg.role === 'assistant' && Store.streaming(msg) && store.setBusy(m.ws, msg.session_id, true)) this.busyChanged(m.ws, msg.session_id);
       if (!store.isCur(m.ws, msg.session_id)) {
         if (Store.isChild(msg.session_id)) {
           this.subagents.note(msg.session_id, msg);
@@ -157,11 +161,31 @@ export class MashApp {
       this.chat.schedule(msg.role === 'tool' ? null : msg.id);
     } else if (m.type === 'run_complete') {
       const sid = (d as { session_id?: string }).session_id;
-      if (sid && !store.isCur(m.ws, sid)) {
+      if (!sid) return;
+      if (store.setBusy(m.ws, sid, false)) this.busyChanged(m.ws, sid);
+      if (!store.isCur(m.ws, sid)) {
         store.unread.add(Store.key(m.ws, sid));
         this.sidebar.render();
       }
+      // A follow-up may already have started: let crush say.
+      setTimeout(() => void this.refreshSession(m.ws, sid), 800);
     }
+  }
+
+  /** Shows a session starting or stopping work. */
+  private busyChanged(ws: string, sid: string): void {
+    const store = this.store;
+    this.sidebar.render();
+    if (store.isCur(ws, sid)) this.renderChatState();
+    else if (store.cur?.ws === ws) this.composer.render();
+    if (Store.isChild(sid) && store.cur?.ws === ws) this.subagents.update(sid);
+  }
+
+  /** Sessions shown as working are read again now and then, in case an end was missed. */
+  private watchBusy(): void {
+    const cur = this.store.cur;
+    if (!cur || document.visibilityState !== 'visible') return;
+    for (const sid of this.store.busySessions(cur.ws)) void this.refreshSession(cur.ws, sid);
   }
 
   private applyMessage(op: string | undefined, msg: Message): void {

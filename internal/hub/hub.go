@@ -316,6 +316,8 @@ func (h *Hub) handle(ws, own string, raw json.RawMessage) {
 	switch ev.Type {
 	case "message":
 		data = StripMessage(data)
+	case "session":
+		data = DropBusy(data)
 	case "client_session":
 		var cs struct {
 			ClientID  string `json:"client_id"`
