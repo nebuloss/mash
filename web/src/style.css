@@ -752,18 +752,20 @@ body.drag-select, body.drag-select * { cursor: ns-resize !important; }
 .banner .text-btn { color: inherit; text-decoration: underline; }
 
 /* ---- The agent's to-do list ------------------------------------------------- */
-.todos { padding: 0 16px; background: var(--surface); cursor: pointer; }
-.todos > * { max-width: 880px; margin-left: auto; margin-right: auto; }
+/* Under the top bar, lined up with the title; the whole list unfolds from
+   it over the chat, so the messages do not move. */
+.todos { position: relative; z-index: 6; padding: 0 12px 0 16px; background: var(--surface); cursor: pointer; flex: none; }
 .todos-head {
-  display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 6px 12px; border-radius: var(--shape-m);
-  background: var(--surface-container); color: var(--on-surface-variant); font: 500 13px/20px var(--font);
+  display: flex; align-items: center; gap: 10px; padding: 0 0 8px; min-height: 24px;
+  color: var(--on-surface-variant); font: 500 13px/20px var(--font);
 }
+.todos:hover .todos-head { color: var(--on-surface); }
 .todos-head .icon { flex: none; width: 18px; height: 18px; }
 .todos-count { flex: none; font-variant-numeric: tabular-nums; color: var(--on-surface); }
 .todos-bar { flex: none; width: 56px; height: 4px; border-radius: 2px; background: var(--surface-container-highest); overflow: hidden; }
 .todos-bar > span { display: block; height: 100%; background: var(--primary); }
 .todos-now { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.todos-list { margin: 4px 0 0; padding: 6px 12px 6px 36px; font: 400 13.5px/20px var(--font); color: var(--on-surface); }
+.todos-list { position: absolute; top: 100%; left: 8px; width: min(640px, calc(100% - 16px)); box-sizing: border-box; margin: 0; max-height: 50vh; overflow-y: auto; overscroll-behavior: contain; padding: 10px 16px 10px 40px; border-radius: var(--shape-l); background: var(--surface-container); box-shadow: 0 6px 20px rgba(0, 0, 0, .18); font: 400 13.5px/22px var(--font); color: var(--on-surface); cursor: default; }
 .todo.completed { color: var(--on-surface-variant); text-decoration: line-through; }
 .todo.in_progress { font-weight: 600; color: var(--primary); }
 
@@ -1006,7 +1008,8 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .dropzone span { pointer-events: none; font: 500 15px/20px var(--font-display, inherit); }
 .dropzone.over { border-color: var(--primary); background: color-mix(in srgb, var(--primary-container) 60%, transparent); color: var(--on-primary-container); }
 
-@media (prefers-reduced-motion: reduce) { .dot.busy, .tab-state.busy { animation-duration: 2.4s; } }
+/* Less motion still shows what is working: slower, never still. */
+@media (prefers-reduced-motion: reduce) { .spinner, .dot.busy, .tab-state.busy { animation: spin 1.8s linear infinite !important; } }
 
 /* Pictures an agent named, under its text: a grid of up to four tiles. */
 .pics { display: grid; gap: 4px; margin: 8px 0; max-width: 520px; border-radius: var(--shape-l); overflow: hidden; }

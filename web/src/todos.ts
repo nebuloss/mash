@@ -4,19 +4,33 @@ import type { MashApp } from './app';
 import type { Todo } from './types';
 
 /**
- * TodoStrip shows the agent's to-do list for the open chat above the
- * field: how far it is, and what it does now; a tap shows the whole list.
+ * TodoStrip shows the agent's to-do list for the open chat under the top
+ * bar: how far it is, and what it does now; a tap unfolds the whole list
+ * over the chat.
  */
 export class TodoStrip {
   private expanded = false;
   private last = '';
 
   constructor(private readonly app: MashApp) {
-    app.ui.todos.addEventListener('click', () => {
-      this.expanded = !this.expanded;
-      this.last = '';
-      this.render();
+    app.ui.todos.addEventListener('click', (e) => {
+      // Inside the unfolded list, a click (to select text) keeps it open.
+      if ((e.target as Element).closest('.todos-list')) return;
+      this.toggle(!this.expanded);
     });
+    // A click elsewhere or Esc folds it back.
+    document.addEventListener('pointerdown', (e) => {
+      if (this.expanded && !app.ui.todos.contains(e.target as Node)) this.toggle(false);
+    });
+    addEventListener('keydown', (e) => {
+      if (this.expanded && e.key === 'Escape') this.toggle(false);
+    });
+  }
+
+  private toggle(open: boolean): void {
+    this.expanded = open;
+    this.last = '';
+    this.render();
   }
 
   render(): void {
