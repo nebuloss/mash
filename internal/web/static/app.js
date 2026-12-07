@@ -576,7 +576,7 @@
     }
     // Model and time once per turn: not after the steps that only call tools.
     const fin = parts.find((p) => p.type === "finish");
-    if (!wrap.childElementCount && fin) return el("div"); // An empty step: nothing to show.
+    if (!wrap.childElementCount && fin) { wrap.hidden = true; return wrap; } // An empty step.
     if (fin && fin.data.reason !== "tool_use") {
       const meta = [m.model_name || m.model, timeOf(m.updated_at || m.created_at)].filter(Boolean).join(" · ");
       wrap.append(el("div", "msg-meta", meta));
