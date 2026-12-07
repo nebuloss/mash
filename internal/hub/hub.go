@@ -24,7 +24,10 @@ import (
 )
 
 const (
-	pollEvery    = 3 * time.Second
+	// pollEvery is a safety net and paces the rechecks below: changes are
+	// noticed as they happen, from the socket and crush's projects file
+	// appearing or changing, and from a workspace's event stream ending.
+	pollEvery    = 10 * time.Second
 	releaseAfter = 30 * time.Second // How long streams outlive the last browser.
 	retryEvery   = 2 * time.Second
 	// settle is how long a fresh stream waits for crush to report the
@@ -111,6 +114,14 @@ func (h *Hub) Unsubscribe(s *Sub) {
 
 func (s *Sub) close() { s.once.Do(func() { close(s.C) }) }
 
+// poke asks Run to look at crush now.
+func (h *Hub) poke() {
+	select {
+	case h.kick <- struct{}{}:
+	default:
+	}
+}
+
 // Workspaces returns the workspaces seen by the last poll.
 func (h *Hub) Workspaces() []crush.Workspace {
 	h.mu.Lock()
@@ -134,6 +145,7 @@ func (h *Hub) Workspace(id string) (crush.Workspace, bool) {
 func (h *Hub) Run(ctx context.Context) {
 	t := time.NewTicker(pollEvery)
 	defer t.Stop()
+	go watchFiles(ctx, []string{h.crush.Socket(), crush.ProjectsFile()}, h.poke)
 	h.poll(ctx)
 	for {
 		select {
@@ -262,6 +274,8 @@ func (h *Hub) run(ctx context.Context, ws, clientID string) {
 			return
 		}
 		slog.Debug("Crush event stream ended", "workspace", ws, "error", err)
+		// A stream ends when crush closes the workspace: look now.
+		h.poke()
 		select {
 		case <-ctx.Done():
 			return

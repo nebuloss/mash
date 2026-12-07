@@ -52,6 +52,22 @@ func DefaultSocket() string {
 	return p
 }
 
+// ProjectsFile returns crush's list of projects, which crush rewrites each
+// time its server opens one, mirroring crush's own lookup.
+func ProjectsFile() string {
+	if d := os.Getenv("CRUSH_GLOBAL_DATA"); d != "" {
+		return filepath.Join(d, "projects.json")
+	}
+	if d := os.Getenv("XDG_DATA_HOME"); d != "" {
+		return filepath.Join(d, "crush", "projects.json")
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".local", "share", "crush", "projects.json")
+}
+
+// Socket is the socket this client talks to.
+func (c *Client) Socket() string { return c.socket }
+
 // New returns a client for the crush server at socket.
 func New(socket string) *Client {
 	dial := func(ctx context.Context, _, _ string) (net.Conn, error) {
