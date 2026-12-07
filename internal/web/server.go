@@ -1,0 +1,298 @@
+// Package web serves crush-web's page and its API.
+package web
+
+import (
+	"context"
+	"embed"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"log/slog"
+	"mime"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/nebuloss/crush-web/internal/crush"
+	"github.com/nebuloss/crush-web/internal/hub"
+)
+
+//go:embed static
+var staticFS embed.FS
+
+// Server is crush-web's HTTP handler.
+type Server struct {
+	crush     *crush.Client
+	hub       *hub.Hub
+	store     Store
+	maxUpload int64
+	mux       *http.ServeMux
+}
+
+// New returns the HTTP handler.
+func New(c *crush.Client, h *hub.Hub, store Store, maxUpload int64) *Server {
+	srv := &Server{crush: c, hub: h, store: store, maxUpload: maxUpload, mux: http.NewServeMux()}
+	static, _ := fs.Sub(staticFS, "static")
+	files := http.FileServerFS(static)
+
+	srv.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
+	srv.mux.HandleFunc("GET /login", srv.handleLogin)
+	srv.mux.HandleFunc("POST /api/logout", srv.handleLogout)
+	srv.mux.HandleFunc("GET /api/me", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]bool{"logged_in": srv.authed(r) != ""})
+	})
+	srv.mux.Handle("GET /assets/", http.StripPrefix("/assets/", cacheFor(time.Hour, files)))
+	srv.mux.HandleFunc("GET /manifest.webmanifest", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/manifest+json")
+		http.ServeFileFS(w, r, static, "manifest.webmanifest")
+	})
+	srv.mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		http.ServeFileFS(w, r, static, "index.html")
+	})
+
+	srv.mux.HandleFunc("GET /api/events", srv.requireAuth(srv.handleEvents))
+	srv.mux.HandleFunc("GET /api/ws/{ws}/sessions", srv.requireAuth(srv.handleSessions))
+	srv.mux.HandleFunc("POST /api/ws/{ws}/sessions", srv.requireAuth(srv.handleNewSession))
+	srv.mux.HandleFunc("GET /api/ws/{ws}/sessions/{sid}/messages", srv.requireAuth(srv.handleMessages))
+	srv.mux.HandleFunc("GET /api/ws/{ws}/sessions/{sid}/messages/{mid}/parts/{i}", srv.requireAuth(srv.handlePart))
+	srv.mux.HandleFunc("POST /api/ws/{ws}/sessions/{sid}/send", srv.requireAuth(srv.handleSend))
+	srv.mux.HandleFunc("POST /api/ws/{ws}/sessions/{sid}/cancel", srv.requireAuth(srv.handleCancel))
+	return srv
+}
+
+// ServeHTTP adds security headers to every response.
+func (srv *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+	srv.mux.ServeHTTP(w, r)
+}
+
+func cacheFor(d time.Duration, h http.Handler) http.Handler {
+	v := "public, max-age=" + strconv.Itoa(int(d/time.Second))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", v)
+		h.ServeHTTP(w, r)
+	})
+}
+
+func (srv *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
+	fl, ok := w.(http.Flusher)
+	if !ok {
+		httpError(w, http.StatusInternalServerError, "streaming unsupported")
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "text/event-stream")
+	h.Set("Cache-Control", "no-cache")
+	h.Set("X-Accel-Buffering", "no") // Keep reverse proxies from buffering.
+	sub := srv.hub.Subscribe()
+	defer srv.hub.Unsubscribe(sub)
+
+	ping := time.NewTicker(25 * time.Second)
+	defer ping.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ping.C:
+			if _, err := w.Write([]byte(": ping\n\n")); err != nil {
+				return
+			}
+			fl.Flush()
+		case b, ok := <-sub.C:
+			if !ok {
+				return // Dropped for falling behind; the page reconnects.
+			}
+			if _, err := w.Write(append(append([]byte("data: "), b...), '\n', '\n')); err != nil {
+				return
+			}
+			fl.Flush()
+		}
+	}
+}
+
+func (srv *Server) workspace(w http.ResponseWriter, r *http.Request) (crush.Workspace, bool) {
+	ws, ok := srv.hub.Workspace(r.PathValue("ws"))
+	if !ok {
+		// The hub may not have polled yet; ask crush directly.
+		list, err := srv.crush.Workspaces(r.Context())
+		if err != nil {
+			crushError(w, err)
+			return ws, false
+		}
+		for _, x := range list {
+			if x.ID == r.PathValue("ws") {
+				return x, true
+			}
+		}
+		httpError(w, http.StatusNotFound, "no such workspace (is that crush still open?)")
+		return ws, false
+	}
+	return ws, true
+}
+
+func (srv *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
+	ws, ok := srv.workspace(w, r)
+	if !ok {
+		return
+	}
+	ss, err := srv.crush.Sessions(r.Context(), ws.ID)
+	if err != nil {
+		crushError(w, err)
+		return
+	}
+	if ss == nil {
+		ss = []crush.Session{}
+	}
+	writeJSON(w, ss)
+}
+
+func (srv *Server) handleNewSession(w http.ResponseWriter, r *http.Request) {
+	ws, ok := srv.workspace(w, r)
+	if !ok {
+		return
+	}
+	s, err := srv.crush.CreateSession(r.Context(), ws.ID, "New Session")
+	if err != nil {
+		crushError(w, err)
+		return
+	}
+	writeJSON(w, s)
+}
+
+func (srv *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
+	ws, ok := srv.workspace(w, r)
+	if !ok {
+		return
+	}
+	ms, err := srv.crush.Messages(r.Context(), ws.ID, r.PathValue("sid"))
+	if err != nil {
+		crushError(w, err)
+		return
+	}
+	if ms == nil {
+		ms = []json.RawMessage{}
+	}
+	writeJSON(w, hub.StripMessages(ms))
+}
+
+// handlePart serves the bytes of an attachment in a message. Only images
+// are shown inline; anything else is a download, so a file sent to the
+// agent (an HTML page, an SVG) can never run as part of this site.
+func (srv *Server) handlePart(w http.ResponseWriter, r *http.Request) {
+	ws, ok := srv.workspace(w, r)
+	if !ok {
+		return
+	}
+	idx, err := strconv.Atoi(r.PathValue("i"))
+	if err != nil || idx < 0 {
+		httpError(w, http.StatusBadRequest, "bad part index")
+		return
+	}
+	ms, err := srv.crush.Messages(r.Context(), ws.ID, r.PathValue("sid"))
+	if err != nil {
+		crushError(w, err)
+		return
+	}
+	for _, raw := range ms {
+		var m struct {
+			ID    string `json:"id"`
+			Parts []struct {
+				Type string `json:"type"`
+				Data struct {
+					Path     string `json:"Path"`
+					MIMEType string `json:"MIMEType"`
+					Data     string `json:"Data"`
+				} `json:"data"`
+			} `json:"parts"`
+		}
+		if json.Unmarshal(raw, &m) != nil || m.ID != r.PathValue("mid") {
+			continue
+		}
+		if idx >= len(m.Parts) || m.Parts[idx].Type != "binary" {
+			break
+		}
+		p := m.Parts[idx].Data
+		b, err := base64.StdEncoding.DecodeString(p.Data)
+		if err != nil {
+			httpError(w, http.StatusInternalServerError, "bad attachment encoding")
+			return
+		}
+		ct := p.MIMEType
+		if mt, _, err := mime.ParseMediaType(ct); err != nil || !inlineSafe(mt) {
+			name := "attachment"
+			if p.Path != "" {
+				name = baseName(p.Path)
+			}
+			w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+			ct = "application/octet-stream"
+		}
+		w.Header().Set("Content-Type", ct)
+		w.Header().Set("Cache-Control", "private, max-age=86400")
+		_, _ = w.Write(b)
+		return
+	}
+	httpError(w, http.StatusNotFound, "no such attachment")
+}
+
+// inlineSafe reports whether a type can be shown in the page. SVG is left
+// out on purpose: it can carry scripts.
+func inlineSafe(mt string) bool {
+	switch mt {
+	case "image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/bmp":
+		return true
+	}
+	return false
+}
+
+func (srv *Server) handleCancel(w http.ResponseWriter, r *http.Request) {
+	ws, ok := srv.workspace(w, r)
+	if !ok {
+		return
+	}
+	if err := srv.crush.Cancel(r.Context(), ws.ID, r.PathValue("sid")); err != nil {
+		crushError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func writeJSON(w http.ResponseWriter, v any) { writeJSONStatus(w, http.StatusOK, v) }
+
+func writeJSONStatus(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func httpError(w http.ResponseWriter, code int, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
+}
+
+func crushError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, crush.ErrNotRunning):
+		httpError(w, http.StatusServiceUnavailable, "crush is not running (no crush open with client/server mode)")
+	case errors.Is(err, context.Canceled):
+		// The browser went away.
+	default:
+		slog.Warn("Crush request failed", "error", err)
+		httpError(w, http.StatusBadGateway, err.Error())
+	}
+}
+
+func baseName(p string) string {
+	if i := strings.LastIndexAny(p, `/\`); i >= 0 {
+		return p[i+1:]
+	}
+	return p
+}

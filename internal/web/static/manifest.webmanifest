@@ -1,0 +1,13 @@
+{
+  "name": "crush-web",
+  "short_name": "crush",
+  "description": "Follow and talk to your crush sessions",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#16131c",
+  "theme_color": "#16131c",
+  "icons": [
+    { "src": "/assets/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

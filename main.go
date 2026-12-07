@@ -1,0 +1,254 @@
+// Command crush-web serves the crush sessions of this machine as a web
+// app, so they can be followed and fed messages and files from a phone or
+// another computer.
+//
+//	crush-web            print the URL, a one-time login link and its QR code
+//	crush-web serve      run the server
+//	crush-web token      print the API token for curl and scripts
+//	crush-web logout-all sign every device out
+//
+// Inside crush, type `!crush-web` to get the link and QR code in the chat.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/nebuloss/crush-web/internal/crush"
+	"github.com/nebuloss/crush-web/internal/hub"
+	"github.com/nebuloss/crush-web/internal/qrterm"
+	"github.com/nebuloss/crush-web/internal/web"
+)
+
+var version = "dev"
+
+func main() {
+	cmd := "link"
+	args := os.Args[1:]
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		cmd, args = args[0], args[1:]
+	}
+	var err error
+	switch cmd {
+	case "link":
+		err = runLink(args)
+	case "serve":
+		err = runServe(args)
+	case "token":
+		err = runToken(args)
+	case "logout-all":
+		err = runLogoutAll(args)
+	case "version":
+		fmt.Println("crush-web", version)
+	case "help", "-h", "--help":
+		fmt.Print(usage)
+	default:
+		err = fmt.Errorf("unknown command %q\n\n%s", cmd, usage)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "crush-web:", err)
+		os.Exit(1)
+	}
+}
+
+const usage = `crush-web serves this machine's crush sessions as a web app.
+
+  crush-web             print the URL, a one-time login link and its QR code
+  crush-web serve       run the server (flags: -listen, -url, -socket, -data, -max-upload)
+  crush-web token       print the API token for curl and scripts
+  crush-web logout-all  sign every device out
+  crush-web version
+
+Inside crush, type !crush-web to get the link and QR code in the chat.
+`
+
+func defaultDataDir() string {
+	if d := os.Getenv("CRUSH_WEB_DATA"); d != "" {
+		return d
+	}
+	if d := os.Getenv("XDG_DATA_HOME"); d != "" {
+		return filepath.Join(d, "crush-web")
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".local", "share", "crush-web")
+}
+
+func runServe(args []string) error {
+	fs := flag.NewFlagSet("serve", flag.ExitOnError)
+	listen := fs.String("listen", envOr("CRUSH_WEB_LISTEN", ":8795"), "address to listen on")
+	publicURL := fs.String("url", os.Getenv("CRUSH_WEB_URL"), "URL devices use to reach this server (default: http://<LAN address>:<port>)")
+	socket := fs.String("socket", envOr("CRUSH_WEB_SOCKET", crush.DefaultSocket()), "crush server socket")
+	dataDir := fs.String("data", defaultDataDir(), "data directory for secrets")
+	maxUpload := fs.Int64("max-upload", 2<<30, "largest upload in bytes")
+	debug := fs.Bool("debug", false, "debug logging")
+	_ = fs.Parse(args)
+
+	level := slog.LevelInfo
+	if *debug {
+		level = slog.LevelDebug
+	}
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level})))
+
+	store := web.Store{Dir: *dataDir}
+	if _, err := store.CookieKey(); err != nil {
+		return fmt.Errorf("data directory %s: %w", *dataDir, err)
+	}
+	if _, err := store.Token(); err != nil {
+		return err
+	}
+	ln, err := net.Listen("tcp", *listen)
+	if err != nil {
+		return err
+	}
+	base := *publicURL
+	if base == "" {
+		base = guessURL(ln.Addr().(*net.TCPAddr).Port)
+	}
+	base = strings.TrimRight(base, "/")
+	// `crush-web` reads this to print links, so it needs no flags of its own.
+	if err := os.WriteFile(filepath.Join(*dataDir, "url"), []byte(base+"\n"), 0o600); err != nil {
+		return err
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	c := crush.New(*socket)
+	h := hub.New(c)
+	go h.Run(ctx)
+	go func() {
+		t := time.NewTicker(10 * time.Minute)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				store.PruneCodes()
+			}
+		}
+	}()
+
+	srv := &http.Server{
+		Handler:           web.New(c, h, store, *maxUpload),
+		ReadHeaderTimeout: 15 * time.Second,
+		BaseContext:       func(net.Listener) context.Context { return ctx },
+	}
+	slog.Info("crush-web listening", "listen", ln.Addr().String(), "url", base, "crush", *socket, "version", version)
+	errc := make(chan error, 1)
+	go func() { errc <- srv.Serve(ln) }()
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+	}
+	sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = srv.Shutdown(sctx)
+	return nil
+}
+
+// guessURL picks the first private IPv4 address, which is what other
+// devices on the LAN can reach.
+func guessURL(port int) string {
+	host := "localhost"
+	if addrs, err := net.InterfaceAddrs(); err == nil {
+		for _, a := range addrs {
+			if ipn, ok := a.(*net.IPNet); ok && ipn.IP.To4() != nil && ipn.IP.IsPrivate() {
+				host = ipn.IP.String()
+				break
+			}
+		}
+	}
+	return fmt.Sprintf("http://%s:%d", host, port)
+}
+
+func serverURL(store web.Store) (string, error) {
+	b, err := os.ReadFile(filepath.Join(store.Dir, "url"))
+	if err != nil {
+		return "", errors.New("crush-web serve has never run here (start it: systemctl --user start crush-web)")
+	}
+	base := strings.TrimSpace(string(b))
+	cl := http.Client{Timeout: 2 * time.Second}
+	resp, err := cl.Get(base + "/healthz")
+	if err != nil {
+		return base, fmt.Errorf("crush-web is not answering at %s (systemctl --user status crush-web)", base)
+	}
+	resp.Body.Close()
+	return base, nil
+}
+
+func runLink(args []string) error {
+	fs := flag.NewFlagSet("link", flag.ExitOnError)
+	dataDir := fs.String("data", defaultDataDir(), "data directory")
+	noQR := fs.Bool("no-qr", false, "print the link only")
+	_ = fs.Parse(args)
+
+	store := web.Store{Dir: *dataDir}
+	base, err := serverURL(store)
+	if err != nil {
+		return err
+	}
+	code, err := store.NewCode()
+	if err != nil {
+		return err
+	}
+	link := base + "/login?code=" + code
+	fmt.Printf("crush-web  %s\n\n", base)
+	if !*noQR {
+		s, err := qrterm.Render(link)
+		if err != nil {
+			return err
+		}
+		fmt.Print(s)
+		fmt.Println()
+	}
+	fmt.Printf("Login link (works once, for 15 minutes):\n%s\n\n", link)
+	fmt.Println("Already signed in on a device? Just open the URL.")
+	return nil
+}
+
+func runToken(args []string) error {
+	fs := flag.NewFlagSet("token", flag.ExitOnError)
+	dataDir := fs.String("data", defaultDataDir(), "data directory")
+	_ = fs.Parse(args)
+	store := web.Store{Dir: *dataDir}
+	tok, err := store.Token()
+	if err != nil {
+		return err
+	}
+	base, _ := serverURL(store)
+	fmt.Println(tok)
+	fmt.Fprintf(os.Stderr, "\nSend a file and a message to a session from any machine:\n"+
+		"  curl -H 'Authorization: Bearer %s' \\\n    -F text='have a look' -F file=@build.log \\\n    %s/api/ws/<workspace>/sessions/<session>/send\n", tok, base)
+	return nil
+}
+
+func runLogoutAll(args []string) error {
+	fs := flag.NewFlagSet("logout-all", flag.ExitOnError)
+	dataDir := fs.String("data", defaultDataDir(), "data directory")
+	_ = fs.Parse(args)
+	if err := (web.Store{Dir: *dataDir}).RotateCookieKey(); err != nil {
+		return err
+	}
+	fmt.Println("Every device is signed out. Run crush-web for a new login link.")
+	return nil
+}
+
+func envOr(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
