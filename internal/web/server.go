@@ -80,7 +80,14 @@ func New(c *crush.Client, h *hub.Hub, store Store, logins *Logins, maxUpload int
 		w.Header().Set("Cache-Control", "no-cache")
 		http.ServeFileFS(w, r, dist, "manifest.webmanifest")
 	})
-	srv.mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+	// The page answers its own URLs: / and /<project>[/<chat>[/<call>]].
+	// Project folders may hold dots, so any such path is the page, but
+	// for what the API and the assets own; a longer one is not found.
+	srv.mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		if !isPagePath(r.URL.Path) {
+			http.NotFound(w, r)
+			return
+		}
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write(indexHTML)
@@ -435,4 +442,26 @@ func baseName(p string) string {
 		return p[i+1:]
 	}
 	return p
+}
+
+// isPagePath tells whether a path is one of the page's own: "/", a
+// project, a chat in it, or a subagent of that chat.
+func isPagePath(p string) bool {
+	if p == "/" {
+		return true
+	}
+	parts := strings.Split(strings.Trim(p, "/"), "/")
+	if len(parts) > 3 || parts[0] == "" || parts[0] == "favicon.ico" {
+		return false
+	}
+	switch parts[0] {
+	case "api", "assets":
+		return false
+	}
+	for _, x := range parts {
+		if x == "" || x == "." || x == ".." {
+			return false
+		}
+	}
+	return true
 }

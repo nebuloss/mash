@@ -25,7 +25,11 @@ export class ProjectHealth {
   open(ws: string): void {
     const w = this.app.store.workspace(ws);
     this.ws = ws;
-    this.sheet = new Sheet('Project health', w?.path, () => (this.sheet = null));
+    this.sheet = new Sheet('Project health', w?.path, () => {
+      this.sheet = null;
+      this.app.router.panel(null);
+    });
+    this.app.router.panel('health');
     this.sheet.note('Loading…');
     void this.load();
   }

@@ -45,6 +45,10 @@ export class Sheet {
     x.focus();
   }
 
+  static closeCurrent(): void {
+    Sheet.current?.close();
+  }
+
   static isOpen(): boolean {
     return !!Sheet.current;
   }

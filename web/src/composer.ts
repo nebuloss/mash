@@ -6,6 +6,7 @@ import type { MashApp } from './app';
 import { Store } from './store';
 import { Toaster } from './toast';
 import { Ui } from './ui';
+import type { Session } from './types';
 
 /** A file waiting to be sent, with a preview for images. */
 interface Pending {
@@ -146,7 +147,8 @@ export class Composer {
     ui.stop.hidden = !what.length || child;
     ui.stop.title = app.stopper.title(what);
     const draft = app.newSub.current();
-    ui.input.placeholder = draft ? (Ui.narrow() ? 'The task' : 'The task for the subagent: what to do, and what to report') : s?.is_busy ? (Ui.narrow() ? 'Queue a message' : 'Queue a message for the agent') : Ui.narrow() ? 'Message · / · !' : 'Message the agent · / commands · ! shell';
+    const project = app.projects.current();
+    ui.input.placeholder = project ? (Ui.narrow() ? 'New chat' : 'Start a new chat in ' + (app.projects.titles()?.title || 'this project')) : draft ? (Ui.narrow() ? 'The task' : 'The task for the subagent: what to do, and what to report') : s?.is_busy ? (Ui.narrow() ? 'Queue a message' : 'Queue a message for the agent') : Ui.narrow() ? 'Message · / · !' : 'Message the agent · / commands · ! shell';
     this.updateSend();
   }
 
@@ -298,14 +300,15 @@ export class Composer {
     if (!text && !this.pending.length && !this.skills.length) return;
     const { ws, sid } = cur;
     const draft = app.newSub.current();
+    const project = app.projects.current();
     const note = /^\/note\s+([\s\S]+)$/.exec(text);
-    if (draft) {
-      if (!text) return;
+    if (draft || project) {
+      if (!text && !this.pending.length) return;
     } else if (note && !this.pending.length && !this.skills.length) {
       if (await this.note(note[1] || '')) this.clearText(ws, sid);
       return;
     }
-    if (!draft && text.startsWith('!') && text.length > 1 && !this.pending.length && !this.skills.length) {
+    if (!draft && !project && text.startsWith('!') && text.length > 1 && !this.pending.length && !this.skills.length) {
       await this.runShell(ws, sid, text.slice(1).trim());
       return;
     }
@@ -318,7 +321,7 @@ export class Composer {
     skills.forEach((k) => fd.append('skill', k.id));
     // A new subagent's task goes to its chat's agent, to dispatch.
     fd.append('text', draft ? app.newSub.instruction(text, files.length > 0) : text);
-    const target = draft ? draft.parent : sid;
+    let target = draft ? draft.parent : sid;
     files.forEach((p) => fd.append('file', p.file, p.file.name || 'file'));
     for (const [i, p] of files.entries()) {
       const v = await Composer.visionCopy(p.file);
@@ -329,9 +332,16 @@ export class Composer {
     bar.hidden = !files.length;
     fill.style.width = '0';
     try {
+      // On a project's page, the message starts a chat.
+      if (project) {
+        const s = await app.api.post<Session>(`/api/ws/${ws}/sessions`);
+        app.store.upsert(ws, s);
+        target = s.id;
+      }
       await app.api.upload(Api.session(ws, target) + '/send', fd, (f) => (fill.style.width = (100 * f).toFixed(1) + '%'));
       this.clearText(ws, sid);
       if (draft) app.newSub.sent();
+      if (project) app.select(ws, target);
       if (this.sendNowAfter) {
         this.sendNowAfter = false;
         void app.queue.sendNow();

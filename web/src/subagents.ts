@@ -29,6 +29,7 @@ export class Subagents {
       const fresh = !store.children.has(sid);
       store.children.set(sid, s);
       if (fresh) this.app.newSub.seen(ws, sid, s.parent_session_id);
+      if (store.isCur(ws, sid)) this.app.router.refresh();
       if (store.cur?.ws !== ws) return;
       this.update(sid);
       this.app.sidebar.render();

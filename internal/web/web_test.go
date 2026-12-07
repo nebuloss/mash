@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -326,5 +327,21 @@ func TestJSONField(t *testing.T) {
 	b := []byte(`{"permission":{"id":"p1"},"request_id":"r"}`)
 	if jsonField(b, "permission.id") != "p1" || jsonField(b, "request_id") != "r" || jsonField(b, "x.y") != "" {
 		t.Fatal("bad field lookup")
+	}
+}
+
+func TestPageURLs(t *testing.T) {
+	t.Parallel()
+	srv := New(nil, nil, Store{Dir: t.TempDir()}, nil, 1<<20)
+	for path, page := range map[string]bool{
+		"/": true, "/mash-probe.zTPu": true, "/proj/abc": true, "/proj/abc/call_1": true,
+		"/proj/abc/call/x": false, "/api/nothing": false, "/assets/x.js": false, "/favicon.ico": false,
+	} {
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		got := w.Code == http.StatusOK && bytes.Equal(w.Body.Bytes(), indexHTML)
+		if got != page {
+			t.Errorf("%s: page=%v, want %v (%d)", path, got, page, w.Code)
+		}
 	}
 }

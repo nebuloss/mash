@@ -19,6 +19,9 @@ import { FilesChanged } from './files';
 import { ProjectHealth } from './health';
 import { Pwa } from './pwa';
 import { NewSubagent } from './newsub';
+import { ProjectView } from './project';
+import { Router } from './router';
+import { Sheet } from './sheet';
 import { QueueView } from './queue';
 import { Selection } from './selection';
 import { Sidebar } from './sidebar';
@@ -69,6 +72,8 @@ export class MashApp {
   readonly health = new ProjectHealth(this);
   readonly pwa = new Pwa(this);
   readonly newSub = new NewSubagent(this);
+  readonly projects = new ProjectView(this);
+  readonly router = new Router(this);
   readonly keyboard = new Keyboard(this);
   readonly theme = new Theme(this.ui.theme);
   private readonly live = new LiveStream('/api/events', {
@@ -172,6 +177,7 @@ export class MashApp {
         const fresh = !store.children.has(s.id);
         store.children.set(s.id, { ...store.children.get(s.id), ...s });
         if (fresh && m.op !== 'deleted') this.newSub.seen(m.ws, s.id, s.parent_session_id);
+        if (fresh && store.isCur(m.ws, s.id)) this.router.refresh();
       }
       if (m.op === 'deleted') {
         const list = store.sessions[m.ws] || [];
@@ -331,6 +337,8 @@ export class MashApp {
       this.store.sessions[ws] = [];
     }
     this.sidebar.render();
+    // A URL names what to show; without one, or if it is gone, the default.
+    if (this.router.waiting() && (this.router.takePending() || this.router.waiting())) return;
     if (!this.store.cur) this.pickDefault();
   }
 
@@ -369,8 +377,9 @@ export class MashApp {
 
   select(ws: string, sid: string, closeDrawer = true): void {
     const store = this.store;
-    if (NewSubagent.isDraft(sid)) {
-      // A subagent not started yet: an empty chat whose field writes its task.
+    if (NewSubagent.isDraft(sid) || ProjectView.is(sid)) {
+      // A project's page, or a subagent not started yet: no session's
+      // messages, the field writes a new chat or the subagent's task.
       store.cur = { ws, sid };
       store.msgs.clear();
       store.results.clear();
@@ -385,6 +394,8 @@ export class MashApp {
       this.chat.renderEmpty();
       this.prompts.render();
       this.composer.opened(ws, sid);
+      this.attention.update();
+      this.router.opened(ws, sid);
       if (closeDrawer) this.ui.setDrawer(false);
       return;
     }
@@ -418,7 +429,16 @@ export class MashApp {
     this.composer.opened(ws, sid);
     this.renderChatState();
     if (this.pwa.sharing && !Store.isChild(sid)) void this.pwa.takeShare();
+    this.router.opened(ws, sid);
     if (closeDrawer) this.ui.setDrawer(false);
+  }
+
+  closeSheet(): void {
+    Sheet.closeCurrent();
+  }
+
+  sheetOpen(): boolean {
+    return Sheet.isOpen();
   }
 
   /** The header, the composer and the typing dots: what a session's state changes. */
@@ -447,6 +467,8 @@ export class MashApp {
       this.prompts.render();
       // Crush's session list omits subagents: learn this chat's from its calls.
       this.subagents.learn(list);
+      this.router.messagesDrawn();
+      this.router.messagesRead(list);
     } catch (e) {
       if (store.isCur(ws, sid)) this.toast('Could not load messages: ' + (e as Error).message, true);
     } finally {
@@ -591,6 +613,7 @@ export class MashApp {
 
   private showLogin(): void {
     this.live.stop();
+    this.router.rememberForLogin();
     this.ui.login.hidden = false;
   }
 

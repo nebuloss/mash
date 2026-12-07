@@ -72,6 +72,26 @@ export class ChatView {
   }
 
   /** Draws earlier messages, keeping what is on screen in place. */
+  /** Scrolls to a message and marks it a moment: false if it is not here. */
+  reveal(id: string): boolean {
+    const all = this.store.ordered();
+    const at = all.findIndex((m) => m.id === id);
+    if (at < 0) return false;
+    // Older than what is drawn: draw down to it.
+    if (at < all.length - this.limit) {
+      this.limit = all.length - at + 5;
+      this.renderAll(false);
+    }
+    const node = this.app.ui.messages.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`);
+    if (!node) return false;
+    node.scrollIntoView({ block: 'center' });
+    node.classList.remove('flash');
+    void node.offsetWidth;
+    node.classList.add('flash');
+    setTimeout(() => node.classList.remove('flash'), 2500);
+    return true;
+  }
+
   private showEarlier(): void {
     const c = this.app.ui.chat;
     const fromBottom = c.scrollHeight - c.scrollTop;
@@ -191,6 +211,12 @@ export class ChatView {
         <p>Start <code>crush</code> in a project on the machine. Sessions show up here by themselves.</p>`;
     } else if (!store.workspaces.length) {
       html = '<h2>No project open</h2><p>Open crush in a project to see its sessions here.</p>';
+    } else if (store.cur && this.app.projects.current()) {
+      const node = this.app.projects.node();
+      e.replaceChildren(...(node ? [node] : []));
+      e.hidden = false;
+      e.classList.add('project-page');
+      return;
     } else if (store.cur && this.app.newSub.current()) {
       html = this.app.newSub.emptyHTML();
     } else if (!store.cur) {
@@ -198,6 +224,7 @@ export class ChatView {
     } else if (!store.msgs.size) {
       html = '<p>No messages yet. Say something, or attach a photo or a file.</p>';
     }
+    e.classList.remove('project-page');
     e.innerHTML = html;
     e.hidden = !html;
   }
@@ -232,6 +259,8 @@ export class ChatView {
     if (img?.src) items.push({ icon: 'open', label: 'Open image', run: () => window.open(img.src, '_blank', 'noopener') });
     const text = m && Store.text(m);
     if (text) items.push({ icon: 'copy', label: 'Copy message', run: () => Clipboard.copy(text, 'Message copied') });
+    const cur = this.store.cur;
+    if (m && cur) items.push({ icon: 'link', label: 'Copy link to message', run: () => this.app.router.copy(cur.ws, cur.sid, m.id) });
     if (!items.length) return false;
     this.app.menu.open(x, y, items);
     return true;

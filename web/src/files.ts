@@ -22,7 +22,8 @@ export class FilesChanged {
 
   async open(ws: string, sid: string): Promise<void> {
     const s = this.app.store.sessionOf(ws, sid);
-    const sheet = new Sheet('Files changed', s?.title || '');
+    const sheet = new Sheet('Files changed', s?.title || '', () => this.app.router.panel(null));
+    this.app.router.panel('files');
     sheet.note('Loading…');
     let list: FileVersion[];
     try {

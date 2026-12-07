@@ -5,6 +5,7 @@ import { Fmt } from './format';
 import { ICON } from './icons';
 import type { MashApp } from './app';
 import type { MenuEntry } from './menu';
+import { ProjectView } from './project';
 import { Store } from './store';
 import { Toaster } from './toast';
 import type { Session, Workspace } from './types';
@@ -67,7 +68,15 @@ export class Sidebar {
       this.index.set(head.dataset.key, { kind: 'p', w, folded });
       head.innerHTML = ICON.caret + ICON.folder;
       head.title = w.path;
-      head.onclick = () => this.toggleFold(w);
+      // The caret folds; the rest of the row opens the project's page.
+      head.onclick = (e) => {
+        if ((e.target as Element).closest('.caret')) this.toggleFold(w);
+        else {
+          if (folded) this.toggleFold(w);
+          this.app.projects.open(w.id);
+        }
+      };
+      if (this.app.projects.current() === w.id) head.classList.add('active');
       const add = button('icon-btn add');
       add.title = 'New chat in ' + Fmt.base(w.path);
       add.innerHTML = ICON.plus;
@@ -410,6 +419,8 @@ export class Sidebar {
       });
     }
     items.push('-', this.selectToggle(key));
+    items.push({ icon: 'link', label: 'Copy link', run: () => app.router.copy(ws, s.id) });
+    items.push({ icon: 'open', label: 'Open in new tab', run: () => window.open(app.router.link(ws, s.id), '_blank', 'noopener') });
     items.push({ icon: 'copy', label: 'Copy title', run: () => Clipboard.copy(s.title || '') });
     items.push({ icon: 'del', label: 'Delete chat…', kbd: 'Del', danger: true, run: () => void app.deleteSession(ws, s) });
     return items;
@@ -423,6 +434,7 @@ export class Sidebar {
     if (app.store.busyTree(ws, k.id).length) items.push({ icon: 'stop', label: 'Stop this subagent', run: () => void app.stopper.stopAll(ws, k.id) });
     items.push({ icon: 'edit', label: 'Rename…', kbd: 'F2', run: () => app.rename(ws, k) });
     items.push('-', this.selectToggle(key));
+    items.push({ icon: 'link', label: 'Copy link', run: () => app.router.copy(ws, k.id) });
     items.push({ icon: 'copy', label: 'Copy title', run: () => Clipboard.copy(k.title || '') });
     items.push({ icon: 'del', label: 'Delete subagent chat…', kbd: 'Del', danger: true, run: () => void app.deleteSession(ws, k) });
     return items;
@@ -439,8 +451,10 @@ export class Sidebar {
     const folded = this.store.folded.has(w.path);
     return [
       { icon: 'edit', label: 'New chat', kbd: 'Alt+N', run: () => void this.app.newSession(w.id) },
+      { icon: 'open', label: 'Open project page', run: () => this.app.projects.open(w.id) },
       { icon: 'open', label: folded ? 'Unfold' : 'Fold', kbd: folded ? '→' : '←', run: () => this.toggleFold(w) },
       '-',
+      { icon: 'link', label: 'Copy link', run: () => this.app.router.copy(w.id, ProjectView.SID) },
       { icon: 'copy', label: 'Copy path', run: () => Clipboard.copy(w.path) },
       { icon: 'tune', label: 'Project health…', run: () => this.app.health.open(w.id) },
       '-',
