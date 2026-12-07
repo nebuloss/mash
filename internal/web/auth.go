@@ -78,7 +78,9 @@ func (s Store) NewCode() (string, error) {
 	if err := os.MkdirAll(s.codesDir(), 0o700); err != nil {
 		return "", err
 	}
-	b := make([]byte, 18)
+	// 96 bits: unguessable for a single use within codeTTL, and short
+	// enough to keep the QR code small.
+	b := make([]byte, 12)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
@@ -88,7 +90,7 @@ func (s Store) NewCode() (string, error) {
 
 // UseCode consumes a login code. It is valid once, within codeTTL.
 func (s Store) UseCode(code string) error {
-	if len(code) != 36 || strings.Trim(code, "0123456789abcdef") != "" {
+	if len(code) != 24 || strings.Trim(code, "0123456789abcdef") != "" {
 		return errors.New("invalid code")
 	}
 	p := filepath.Join(s.codesDir(), code)

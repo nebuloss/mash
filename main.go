@@ -205,17 +205,19 @@ func runLink(args []string) error {
 		return err
 	}
 	link := base + "/login?code=" + code
-	fmt.Printf("mash  %s\n\n", base)
+	// The links come first: crush folds long ! output after a few lines,
+	// and they are what is needed on a device that is already signed in or
+	// can open a link. The QR code follows, for a phone.
+	fmt.Printf("mash   %s\n", base)
+	fmt.Printf("login  %s  (once, 15 min)\n", link)
 	if !*noQR {
 		s, err := qrterm.Render(link)
 		if err != nil {
 			return err
 		}
+		fmt.Println("\nScan to sign a phone in (in crush: select this and press space to unfold):")
 		fmt.Print(s)
-		fmt.Println()
 	}
-	fmt.Printf("Login link (works once, for 15 minutes):\n%s\n\n", link)
-	fmt.Println("Already signed in on a device? Just open the URL.")
 	return nil
 }
 
