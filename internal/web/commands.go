@@ -203,7 +203,7 @@ func (srv *Server) handleRunCommand(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, "the command produced an empty prompt")
 		return
 	}
-	if err := srv.crush.Send(ctx, ws.ID, crush.Prompt{SessionID: sid, Prompt: prompt}); err != nil {
+	if err := srv.sendPrompt(ctx, ws.ID, crush.Prompt{SessionID: sid, Prompt: prompt}); err != nil {
 		crushError(w, err)
 		return
 	}

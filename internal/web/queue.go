@@ -190,7 +190,7 @@ func (srv *Server) handleSendNow(w http.ResponseWriter, r *http.Request) {
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
 		for i, p := range ps {
-			if err := srv.crush.Send(rctx, ws.ID, crush.Prompt{SessionID: sid, Prompt: p, Attachments: atts[i]}); err != nil {
+			if err := srv.sendPrompt(rctx, ws.ID, crush.Prompt{SessionID: sid, Prompt: p, Attachments: atts[i]}); err != nil {
 				slog.Warn("Could not put a queued prompt back", "ws", ws.ID, "session", sid, "err", err)
 			}
 		}
@@ -210,7 +210,7 @@ func (srv *Server) handleSendNow(w http.ResponseWriter, r *http.Request) {
 	prompt := strings.Join(ps, "\n\n")
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	if err := srv.crush.Send(sctx, ws.ID, crush.Prompt{SessionID: sid, Prompt: prompt, Attachments: all}); err != nil {
+	if err := srv.sendPrompt(sctx, ws.ID, crush.Prompt{SessionID: sid, Prompt: prompt, Attachments: all}); err != nil {
 		restore()
 		crushError(w, err)
 		return

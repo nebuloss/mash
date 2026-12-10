@@ -1,17 +1,29 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"time"
 
+	"github.com/nebuloss/mash/internal/crush"
 	"github.com/nebuloss/mash/internal/term"
 )
 
 // The agent's interactive terminals, which mash runs for crush 1.0 and
 // shows live: the browser watches one, and types into it while the user
 // holds its keyboard.
+
+// sendPrompt gives a chat's agent a prompt, mash first standing ready to
+// run the terminals it may open: crush only sends a terminal call to a
+// client that said it views the chat.
+func (srv *Server) sendPrompt(ctx context.Context, ws string, p crush.Prompt) error {
+	if srv.terms != nil {
+		srv.terms.Prepare(ctx, ws, p.SessionID)
+	}
+	return srv.crush.Send(ctx, ws, p)
+}
 
 // maxInput bounds one write of typed input.
 const maxInput = 64 << 10

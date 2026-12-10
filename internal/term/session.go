@@ -134,7 +134,11 @@ func start(id string, o Options, onChange func(*Session)) (*Session, error) {
 		Bell:      func() { s.mu.Lock(); s.bell = time.Now(); s.mu.Unlock() },
 	})
 
-	shell := os.Getenv("SHELL")
+	// The user's shell, as crush's environment names it.
+	shell := envValue(o.Env, "SHELL")
+	if shell == "" {
+		shell = os.Getenv("SHELL")
+	}
 	if shell == "" {
 		shell = "sh"
 	}
@@ -163,6 +167,15 @@ func start(id string, o Options, onChange func(*Session)) (*Session, error) {
 	go s.readLoop()
 	go s.waitLoop()
 	return s, nil
+}
+
+func envValue(env []string, key string) string {
+	for _, kv := range env {
+		if k, v, ok := strings.Cut(kv, "="); ok && k == key {
+			return v
+		}
+	}
+	return ""
 }
 
 func withEnv(env []string, set ...string) []string {

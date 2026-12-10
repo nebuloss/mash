@@ -48,6 +48,8 @@ type chatHost struct {
 	cancel   context.CancelFunc
 	active   time.Time // Last sign of a run.
 	calls    map[string]context.CancelFunc
+	ready    chan struct{} // Closed once crush knows the client views the chat.
+	once     sync.Once
 }
 
 // NewHost returns a terminal host for the crush server behind c.
@@ -98,21 +100,39 @@ func (h *Host) Observe(ws, typ, _ string, data json.RawMessage) {
 	h.ensure(ws, f.SessionID)
 }
 
-func (h *Host) ensure(ws, sid string) {
+// Prepare makes mash the chat's terminal host before its agent starts,
+// waiting a moment for crush to take note.
+func (h *Host) Prepare(ctx context.Context, ws, sid string) {
+	if sid == "" {
+		return
+	}
+	c := h.ensure(ws, sid)
+	t := time.NewTimer(3 * time.Second)
+	defer t.Stop()
+	select {
+	case <-c.ready:
+	case <-t.C:
+		slog.Warn("Terminal host not ready in time", "session", sid)
+	case <-ctx.Done():
+	}
+}
+
+func (h *Host) ensure(ws, sid string) *chatHost {
 	k := chatKey{ws, sid}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if c := h.chats[k]; c != nil {
 		c.active = time.Now()
-		return
+		return c
 	}
 	if len(h.chats) >= maxHosts {
 		h.dropOldestLocked()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	c := &chatHost{clientID: newClientID(), cancel: cancel, active: time.Now(), calls: map[string]context.CancelFunc{}}
+	c := &chatHost{clientID: newClientID(), cancel: cancel, active: time.Now(), calls: map[string]context.CancelFunc{}, ready: make(chan struct{})}
 	h.chats[k] = c
 	go h.run(ctx, k, c)
+	return c
 }
 
 func (h *Host) dropOldestLocked() {
@@ -150,9 +170,13 @@ func (h *Host) run(ctx context.Context, k chatKey, c *chatHost) {
 				// Crush attaches the client before it answers: now it can
 				// say which chat it views.
 				go func() {
-					if err := h.crush.SetCurrentSession(ctx, k.ws, c.clientID, k.sid); err != nil && ctx.Err() == nil {
-						slog.Debug("Terminal host could not report its chat", "session", k.sid, "error", err)
+					if err := h.crush.SetCurrentSession(ctx, k.ws, c.clientID, k.sid); err != nil {
+						if ctx.Err() == nil {
+							slog.Warn("Terminal host could not report its chat", "session", k.sid, "error", err)
+						}
+						return
 					}
+					c.once.Do(func() { close(c.ready) })
 				}()
 			},
 		}, func(ev json.RawMessage) { h.event(ctx, k, c, ev) })
@@ -185,7 +209,23 @@ func (h *Host) event(ctx context.Context, k chatKey, c *chatHost, raw json.RawMe
 			Payload json.RawMessage `json:"payload"`
 		} `json:"payload"`
 	}
-	if json.Unmarshal(raw, &ev) != nil || ev.Type != "terminal_call" {
+	if json.Unmarshal(raw, &ev) != nil {
+		return
+	}
+	if ev.Type == "message" {
+		// The chat still works: keep hosting it, whether or not the hub
+		// follows this workspace.
+		var m struct {
+			SessionID string `json:"session_id"`
+		}
+		if json.Unmarshal(ev.Payload.Payload, &m) == nil && m.SessionID == k.sid {
+			h.mu.Lock()
+			c.active = time.Now()
+			h.mu.Unlock()
+		}
+		return
+	}
+	if ev.Type != "terminal_call" {
 		return
 	}
 	var cl call

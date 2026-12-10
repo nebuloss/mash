@@ -157,7 +157,7 @@ func (srv *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 	if s, err := srv.crush.AgentSession(r.Context(), ws.ID, sid); err == nil {
 		busy, _ = s["is_busy"].(bool)
 	}
-	if err := srv.crush.Send(r.Context(), ws.ID, p); err != nil {
+	if err := srv.sendPrompt(r.Context(), ws.ID, p); err != nil {
 		crushError(w, err)
 		return
 	}

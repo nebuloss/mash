@@ -222,7 +222,7 @@ func (srv *Server) handleResume(w http.ResponseWriter, r *http.Request) {
 		// Only its parent can message a subagent.
 		to, text = p.Parent, resumeChildText(p.Name, req.Text)
 	}
-	if err := srv.crush.Send(r.Context(), ws.ID, crush.Prompt{SessionID: to, Prompt: text}); err != nil {
+	if err := srv.sendPrompt(r.Context(), ws.ID, crush.Prompt{SessionID: to, Prompt: text}); err != nil {
 		crushError(w, err)
 		return
 	}
