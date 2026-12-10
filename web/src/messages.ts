@@ -131,7 +131,7 @@ export class MessageRenderer {
     const text = (m.parts || []).map((p) => (p.type === 'text' ? p.data.text : '')).join('');
     const streaming = Store.streaming(m);
     wrap.classList.add('summary-msg');
-    const head: Node[] = [iconNode('compress'), el('span', 't-name', streaming ? 'Summarizing the chat…' : 'Chat compacted'), el('span', 't-arg', 'older messages summarized here')];
+    const head: Node[] = [iconNode('compress'), el('span', 't-name', streaming ? 'Summarizing the chat…' : 'Chat compacted'), el('span', 't-arg summary-note', 'from here on the agent reads this summary instead of the earlier messages')];
     if (streaming) {
       const st = el('span', 't-state');
       st.append(el('span', 'spinner'));

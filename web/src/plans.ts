@@ -75,6 +75,8 @@ export class Plans {
       input.focus();
     };
     acts.append(copy, use);
-    wait.replaceWith(this.app.md.node(text, 'md plan-text', true), acts);
+    // Crush marks its plans with HTML comments: not for reading.
+    const shown = text.replace(/^\s*<!--[\s\S]*?-->\s*$/gm, '').trim();
+    wait.replaceWith(this.app.md.node(shown, 'md plan-text', true), acts);
   }
 }

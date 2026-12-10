@@ -1128,3 +1128,5 @@ body { background: var(--z-side); }
 .plan-row .file-path { white-space: normal; }
 .plan-text { padding: 4px 14px; border-left: 3px solid var(--z-line, var(--outline-variant)); margin: 6px 0 4px 4px; }
 .plan-acts { display: flex; gap: 8px; flex-wrap: wrap; padding: 4px 0 12px 4px; }
+.plan-row .file-path { font-family: var(--font); font-weight: 500; }
+.summary-card .summary-note { font-family: var(--font); }

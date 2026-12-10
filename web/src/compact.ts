@@ -102,10 +102,8 @@ export class Compactor {
     const show = (p: Preview): void => {
       preview = p;
       const stats = el('div', 'compact-stats');
-      stats.append(
-        el('span', 'chip', `Replaces ${p.replaced} message${p.replaced === 1 ? '' : 's'}`),
-        el('span', 'chip', `Keeps the last ${p.kept} as they are`),
-      );
+      stats.append(el('span', 'chip', `Replaces ${p.replaced} message${p.replaced === 1 ? '' : 's'}`));
+      if (p.kept) stats.append(el('span', 'chip', `Keeps the last ${p.kept} word for word`));
       const text = this.app.md.node(p.text || '(empty summary)', 'md compact-text', true);
       const acts = el('div', 'compact-acts');
       const discard = button('text-btn', 'Discard');
