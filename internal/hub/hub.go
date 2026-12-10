@@ -35,8 +35,12 @@ const (
 	settle = 8 * time.Second
 	// recheck is how often mash looks again at a workspace nobody was in:
 	// a terminal may have picked a session since.
-	recheck   = 10 * time.Second
-	subBuffer = 512
+	recheck = 10 * time.Second
+	// keepActive is how long a workspace stays followed after a chat in it
+	// worked, though no terminal is in a chat there (one on its start
+	// screen is not reported): a chat driven from mash is still live.
+	keepActive = 5 * time.Minute
+	subBuffer  = 512
 )
 
 // Hub fans crush events out to browser subscribers.
@@ -61,7 +65,9 @@ type Hub struct {
 	observers []func(ws, typ, op string, data json.RawMessage)
 	alsoOwn   func(clientID string) bool
 	paused    func() json.RawMessage
-	holding   map[string]bool // Why the hub watches with no browser.
+	holding   map[string]bool      // Why the hub watches with no browser.
+	active    map[string]time.Time // When a chat last worked, per workspace.
+	ctx       context.Context      // Run's, for streams started outside a poll.
 }
 
 // stream is mash's attachment to one workspace. Each has its own client
@@ -70,6 +76,8 @@ type stream struct {
 	clientID string
 	since    time.Time
 	cancel   context.CancelFunc
+	ready    chan struct{} // Closed once crush attached it.
+	once     sync.Once
 }
 
 // Sub is one browser's event feed.
@@ -89,6 +97,7 @@ func New(c *crush.Client) *Hub {
 		views:   map[string]map[string]string{},
 		prompts: map[string]map[promptKey]*openPrompt{},
 		holding: map[string]bool{},
+		active:  map[string]time.Time{},
 	}
 }
 
@@ -152,6 +161,9 @@ func (h *Hub) Workspace(id string) (crush.Workspace, bool) {
 
 // Run polls crush and manages event streams until ctx ends.
 func (h *Hub) Run(ctx context.Context) {
+	h.mu.Lock()
+	h.ctx = ctx
+	h.mu.Unlock()
 	t := time.NewTicker(pollEvery)
 	defer t.Stop()
 	go watchFiles(ctx, []string{h.crush.Socket(), crush.ProjectsFile()}, h.poke)
@@ -202,7 +214,7 @@ func (h *Hub) poll(ctx context.Context) {
 		live[w.ID] = true
 		st, ok := h.streams[w.ID]
 		switch {
-		case ok && len(h.views[w.ID]) == 0 && now.Sub(st.since) > settle:
+		case ok && len(h.views[w.ID]) == 0 && now.Sub(st.since) > settle && now.Sub(h.active[w.ID]) > keepActive:
 			// No terminal is in it: give it back, so crush can close it.
 			st.cancel()
 			release = append(release, st.clientID)
@@ -226,6 +238,11 @@ func (h *Hub) poll(ctx context.Context) {
 			delete(h.idle, id)
 		}
 	}
+	for id := range h.active {
+		if !live[id] {
+			delete(h.active, id)
+		}
+	}
 	var snap []byte
 	if changed {
 		snap = h.snapshotLocked()
@@ -244,10 +261,35 @@ func (h *Hub) poll(ctx context.Context) {
 // startLocked attaches to a workspace. The caller holds mu.
 func (h *Hub) startLocked(ctx context.Context, ws string) {
 	sctx, cancel := context.WithCancel(ctx)
-	st := &stream{clientID: newUUID(), since: time.Now(), cancel: cancel}
+	st := &stream{clientID: newUUID(), since: time.Now(), cancel: cancel, ready: make(chan struct{})}
 	h.streams[ws] = st
 	h.views[ws] = map[string]string{}
-	go h.run(sctx, ws, st.clientID)
+	go h.run(sctx, ws, st)
+}
+
+// Touch marks a workspace in use, as when mash sends a prompt there, and
+// follows it if the hub had let it go, waiting a moment for the stream so
+// the run's first events are not missed.
+func (h *Hub) Touch(ctx context.Context, ws string) {
+	h.mu.Lock()
+	h.active[ws] = time.Now()
+	st := h.streams[ws]
+	if st == nil && h.ctx != nil && slices.ContainsFunc(h.workspaces, func(w crush.Workspace) bool { return w.ID == ws }) {
+		delete(h.idle, ws)
+		h.startLocked(h.ctx, ws)
+		st = h.streams[ws]
+	}
+	h.mu.Unlock()
+	if st == nil {
+		return
+	}
+	t := time.NewTimer(3 * time.Second)
+	defer t.Stop()
+	select {
+	case <-st.ready:
+	case <-t.C:
+	case <-ctx.Done():
+	}
 }
 
 // release gives claims back to crush.
@@ -276,9 +318,11 @@ func (h *Hub) stopAll() {
 	h.release(ids)
 }
 
-func (h *Hub) run(ctx context.Context, ws, clientID string) {
+func (h *Hub) run(ctx context.Context, ws string, st *stream) {
+	clientID := st.clientID
 	for ctx.Err() == nil {
-		err := h.crush.Events(ctx, ws, clientID, func(ev json.RawMessage) { h.handle(ws, clientID, ev) })
+		err := h.crush.EventsWith(ctx, ws, clientID, crush.EventsOptions{Open: func() { st.once.Do(func() { close(st.ready) }) }},
+			func(ev json.RawMessage) { h.handle(ws, clientID, ev) })
 		if ctx.Err() != nil {
 			return
 		}
@@ -365,6 +409,9 @@ func (h *Hub) handle(ws, own string, raw json.RawMessage) {
 	}
 	h.mu.Lock()
 	h.notePromptLocked(ws, ev.Type, data)
+	if ev.Type == "message" {
+		h.active[ws] = time.Now()
+	}
 	observers := h.observers
 	h.mu.Unlock()
 	for _, fn := range observers {

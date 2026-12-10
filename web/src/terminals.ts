@@ -211,8 +211,9 @@ export class Terminals {
     if (!t) return;
     const width = v.body.clientWidth - 16;
     if (width <= 0) return;
-    // A monospace cell is about 0.6 of the font size wide.
-    const size = Math.max(7, Math.min(this.big ? 16 : 13.5, Math.floor((width / (t.cols * 0.602)) * 2) / 2));
+    // A monospace cell is about 0.6 of the font size wide. Below 9px it is
+    // unreadable: the panel scrolls sideways instead.
+    const size = Math.max(9, Math.min(this.big ? 16 : 13.5, Math.floor((width / (t.cols * 0.602)) * 2) / 2));
     if (v.term.options.fontSize !== size) v.term.options.fontSize = size;
     if (v.term.cols !== t.cols || v.term.rows !== t.rows) v.term.resize(t.cols, t.rows);
   }

@@ -19,6 +19,9 @@ import (
 // run the terminals it may open: crush only sends a terminal call to a
 // client that said it views the chat.
 func (srv *Server) sendPrompt(ctx context.Context, ws string, p crush.Prompt) error {
+	if srv.hub != nil {
+		srv.hub.Touch(ctx, ws)
+	}
 	if srv.terms != nil {
 		srv.terms.Prepare(ctx, ws, p.SessionID)
 	}

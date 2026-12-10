@@ -1150,8 +1150,12 @@ body { background: var(--z-side); }
 .term-dock.big .term-body { max-height: 62vh; }
 .term-body .xterm { padding: 0; }
 .term-body .xterm-viewport { background: transparent !important; }
+.term-acts .text-btn { white-space: nowrap; }
 @media (max-width: 640px) {
   .term-dock { padding: 0 8px 6px; }
+  .term-head { flex-wrap: wrap; row-gap: 2px; }
+  .term-what { flex-basis: calc(100% - 40px); }
+  .term-state { margin-right: auto; }
   .term-desc { display: none; }
   .term-body { max-height: 40vh; padding: 4px; }
   .term-acts .text-btn.small { padding: 4px 8px; font-size: 12.5px; }
