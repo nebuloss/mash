@@ -18,6 +18,7 @@ import (
 	"github.com/nebuloss/mash/internal/crush"
 	"github.com/nebuloss/mash/internal/hub"
 	"github.com/nebuloss/mash/internal/procs"
+	"github.com/nebuloss/mash/internal/term"
 )
 
 // The page is built from web/ by `make web` (Vite) into internal/web/dist,
@@ -52,12 +53,19 @@ type Server struct {
 	mux       *http.ServeMux
 	sampler   procs.Sampler
 	paused    *pauses
+	terms     *term.Host // The agent's terminals; nil without a hub.
 }
 
 // New returns the HTTP handler.
 func New(c *crush.Client, h *hub.Hub, store Store, logins *Logins, maxUpload int64) *Server {
 	srv := &Server{crush: c, hub: h, store: store, logins: logins, maxUpload: maxUpload, mux: http.NewServeMux(), parts: newPartCache(64 << 20), paused: newPauses(store.Dir)}
 	if h != nil {
+		srv.terms = term.NewHost(c, func(ws string) string {
+			w, _ := h.Workspace(ws)
+			return w.Path
+		}, c.ServerEnv, func(ws string, info term.Info) { h.Publish(ws, "terminal", info) })
+		h.Observe(srv.terms.Observe)
+		h.AlsoOwn(srv.terms.IsOwn)
 		h.Observe(srv.holdPaused)
 		h.SetPaused(func() json.RawMessage {
 			b, _ := json.Marshal(srv.paused.list())
@@ -114,6 +122,11 @@ func New(c *crush.Client, h *hub.Hub, store Store, logins *Logins, maxUpload int
 	srv.mux.HandleFunc("DELETE /api/ws/{ws}/sessions/{sid}/compact/preview/{cid}", srv.requireAuth(srv.handleCompactDiscard))
 	srv.mux.HandleFunc("DELETE /api/ws/{ws}/sessions/{sid}/compact", srv.requireAuth(srv.handleCompactUndo))
 	srv.mux.HandleFunc("GET /api/ws/{ws}/plans", srv.requireAuth(srv.handlePlans))
+	srv.mux.HandleFunc("GET /api/terms", srv.requireAuth(srv.handleTerms))
+	srv.mux.HandleFunc("GET /api/terms/{id}/stream", srv.requireAuth(srv.handleTermStream))
+	srv.mux.HandleFunc("POST /api/terms/{id}/input", srv.requireAuth(srv.handleTermInput))
+	srv.mux.HandleFunc("POST /api/terms/{id}/keyboard", srv.requireAuth(srv.handleTermKeyboard))
+	srv.mux.HandleFunc("DELETE /api/terms/{id}", srv.requireAuth(srv.handleTermClose))
 	srv.mux.HandleFunc("GET /api/ws/{ws}/plans/{name}", srv.requireAuth(srv.handlePlan))
 	srv.mux.HandleFunc("GET /api/ws/{ws}/sessions/{sid}/messages/{mid}/parts/{i}", srv.requireAuth(srv.handlePart))
 	srv.mux.HandleFunc("POST /api/ws/{ws}/sessions/{sid}/send", srv.requireAuth(srv.handleSend))

@@ -58,9 +58,10 @@ type Hub struct {
 	// prompts holds the requests waiting for an answer, per workspace.
 	prompts map[string]map[promptKey]*openPrompt
 	// Hooks for what mash itself keeps: see extra.go.
-	observe func(ws, typ, op string, data json.RawMessage)
-	paused  func() json.RawMessage
-	holding bool
+	observers []func(ws, typ, op string, data json.RawMessage)
+	alsoOwn   func(clientID string) bool
+	paused    func() json.RawMessage
+	holding   bool
 }
 
 // stream is mash's attachment to one workspace. Each has its own client
@@ -363,10 +364,10 @@ func (h *Hub) handle(ws, own string, raw json.RawMessage) {
 	}
 	h.mu.Lock()
 	h.notePromptLocked(ws, ev.Type, data)
-	observe := h.observe
+	observers := h.observers
 	h.mu.Unlock()
-	if observe != nil {
-		observe(ws, ev.Type, ev.Payload.Type, data)
+	for _, fn := range observers {
+		fn(ws, ev.Type, ev.Payload.Type, data)
 	}
 	b, err := json.Marshal(Out{Kind: "event", WS: ws, Type: ev.Type, Op: ev.Payload.Type, Data: data})
 	if err != nil {
@@ -378,13 +379,15 @@ func (h *Hub) handle(ws, own string, raw json.RawMessage) {
 // isOwn reports whether a client id is one of mash's own attachments.
 func (h *Hub) isOwn(id string) bool {
 	h.mu.Lock()
-	defer h.mu.Unlock()
+	also := h.alsoOwn
 	for _, st := range h.streams {
 		if st.clientID == id {
+			h.mu.Unlock()
 			return true
 		}
 	}
-	return false
+	h.mu.Unlock()
+	return also != nil && also(id)
 }
 
 // snapshotLocked lists every workspace the crush server has open. A

@@ -45,6 +45,7 @@ export class MessageRenderer {
       case 'fetch': case 'web_fetch': case 'download': case 'agentic_fetch': return pick('url', 'prompt');
       case 'agent': case 'agent_dispatch': return pick('label', 'prompt').split('\n')[0] || '';
       case 'agent_send': case 'agent_status': case 'agent_stop': return pick('label', 'message');
+      case 'terminal': return [pick('action'), pick('command', 'description', 'text') || (Array.isArray(a.keys) ? (a.keys as string[]).join(' ') : '')].filter(Boolean).join(' · ');
       case 'todos': return Array.isArray(a.todos) ? a.todos.length + ' items' : '';
       case 'job_output': case 'job_kill': return pick('shell_id', 'id');
       default: {

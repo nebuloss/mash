@@ -6,6 +6,7 @@ import { Composer } from './composer';
 import { Dialogs } from './dialogs';
 import { Compactor } from './compact';
 import { Plans } from './plans';
+import { Terminals, type TermInfo } from './terminals';
 import { el, Saved } from './dom';
 import { Fmt } from './format';
 import { Header } from './header';
@@ -82,6 +83,7 @@ export class MashApp {
   readonly files = new FilesChanged(this);
   readonly health = new ProjectHealth(this);
   readonly plans = new Plans(this);
+  readonly terms = new Terminals(this);
   readonly pwa = new Pwa(this);
   readonly newSub = new NewSubagent(this);
   readonly projects = new ProjectView(this);
@@ -152,6 +154,7 @@ export class MashApp {
     store.views = m.views || {};
     this.prompts.setAll(m.prompts);
     this.pauser.setAll(m.paused);
+    void this.terms.load();
     for (const w of store.workspaces) {
       if (before.has(w.id) && store.sessions[w.id]) continue;
       void this.loadSessions(w.id);
@@ -176,6 +179,10 @@ export class MashApp {
     const d = m.data;
     if (!d) return;
     if (this.prompts.onEvent(m)) return;
+    if (m.type === 'terminal') {
+      this.terms.update(d as unknown as TermInfo);
+      return;
+    }
     if (m.type === 'tool_progress') {
       this.onProgress(m.ws, d as { session_id?: string; tool_call_id?: string; output?: string });
       return;
@@ -453,6 +460,7 @@ export class MashApp {
   renderChatState(): void {
     this.header.render();
     this.todos.render();
+    this.terms.render();
     void this.pwa.keepAwake(!!this.store.current()?.is_busy);
     this.composer.render();
     this.chat.renderTyping();

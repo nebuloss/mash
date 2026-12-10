@@ -396,7 +396,24 @@ func (c *Client) ReleaseClient(ctx context.Context, clientID string) error {
 // calling fn with each event's JSON. Streaming attaches clientID to the
 // workspace, which keeps it open while the stream lasts.
 func (c *Client) Events(ctx context.Context, ws, clientID string, fn func(json.RawMessage)) error {
+	return c.EventsWith(ctx, ws, clientID, EventsOptions{}, fn)
+}
+
+// EventsOptions are what a stream says about its client.
+type EventsOptions struct {
+	// TerminalHost offers the client to run the agent's interactive
+	// terminals (crush 1.0); crush then sends it terminal calls.
+	TerminalHost bool
+	// Open runs once crush has attached the client, before any event.
+	Open func()
+}
+
+// EventsWith is Events with options.
+func (c *Client) EventsWith(ctx context.Context, ws, clientID string, o EventsOptions, fn func(json.RawMessage)) error {
 	q := url.Values{"client_id": {clientID}}
+	if o.TerminalHost {
+		q.Set("terminal_host", "1")
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url("/workspaces/"+url.PathEscape(ws)+"/events", q), nil)
 	if err != nil {
 		return err
@@ -410,6 +427,9 @@ func (c *Client) Events(ctx context.Context, ws, clientID string, fn func(json.R
 	if resp.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 		return fmt.Errorf("crush events: %s: %s", resp.Status, strings.TrimSpace(string(msg)))
+	}
+	if o.Open != nil {
+		o.Open()
 	}
 	sc := bufio.NewScanner(resp.Body)
 	// A message event carries the whole message, attachments included.
@@ -458,4 +478,25 @@ func (c *Client) Raw(ctx context.Context, method, path string, body []byte) (int
 	defer resp.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 	return resp.StatusCode, b, err
+}
+
+// SetCurrentSession tells crush which chat a client is in. Prompts then go
+// to it only for that chat, and terminal calls for that chat may.
+func (c *Client) SetCurrentSession(ctx context.Context, ws, clientID, sid string) error {
+	q := url.Values{"client_id": {clientID}}
+	return c.do(ctx, http.MethodPost, "/workspaces/"+url.PathEscape(ws)+"/current-session?"+q.Encode(), map[string]string{"session_id": sid}, nil)
+}
+
+// TerminalResult answers a terminal call crush sent this client.
+type TerminalResult struct {
+	CallID   string `json:"call_id"`
+	Content  string `json:"content"`
+	Metadata string `json:"metadata,omitempty"`
+	IsError  bool   `json:"is_error,omitempty"`
+}
+
+// AnswerTerminal sends crush the result of a terminal call.
+func (c *Client) AnswerTerminal(ctx context.Context, ws, clientID string, r TerminalResult) error {
+	q := url.Values{"client_id": {clientID}}
+	return c.do(ctx, http.MethodPost, "/workspaces/"+url.PathEscape(ws)+"/terminal/result?"+q.Encode(), r, nil)
 }

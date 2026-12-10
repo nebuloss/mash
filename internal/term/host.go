@@ -1,0 +1,346 @@
+package term
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/nebuloss/mash/internal/crush"
+)
+
+// How long mash stays a chat's terminal host after its run ended, so a
+// follow-up turn finds its terminals; a chat with a terminal still running
+// keeps it.
+const (
+	hostLinger   = 3 * time.Minute
+	keepFinished = time.Hour // How long a finished terminal stays to look at.
+	maxHosts     = 24
+	retryEvery   = 3 * time.Second
+)
+
+// Host is mash as a crush client that runs the agent's terminals.
+type Host struct {
+	crush *crush.Client
+	// dir gives a workspace's project folder, where terminals start.
+	dir func(ws string) string
+	// env is the environment terminals start with; nil is mash's own.
+	env func() []string
+	// publish tells the browsers a terminal changed.
+	publish func(ws string, info Info)
+
+	mu       sync.Mutex
+	chats    map[chatKey]*chatHost
+	sessions map[string]*Session
+	seq      int
+}
+
+type chatKey struct{ ws, sid string }
+
+// chatHost is mash's crush client for one chat: it says it views the chat
+// and hosts terminals, so crush sends it that chat's terminal calls.
+type chatHost struct {
+	clientID string
+	cancel   context.CancelFunc
+	active   time.Time // Last sign of a run.
+	calls    map[string]context.CancelFunc
+}
+
+// NewHost returns a terminal host for the crush server behind c.
+func NewHost(c *crush.Client, dir func(ws string) string, env func() []string, publish func(ws string, info Info)) *Host {
+	h := &Host{crush: c, dir: dir, env: env, publish: publish, chats: map[chatKey]*chatHost{}, sessions: map[string]*Session{}}
+	go h.janitor()
+	return h
+}
+
+// newClientID is a random UUID that sorts after nearly all others: crush
+// gives a tie between two clients viewing a chat to the lowest id, and a
+// terminal app the user sits at should win it.
+func newClientID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	b[0], b[1], b[2], b[3] = 0xff, 0xff, 0xff, 0xff
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+// IsOwn reports whether a crush client id is one of the host's.
+func (h *Host) IsOwn(id string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, c := range h.chats {
+		if c.clientID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// Observe follows crush's events: a chat at work gets a host before its
+// agent can ask for a terminal.
+func (h *Host) Observe(ws, typ, _ string, data json.RawMessage) {
+	var f struct {
+		SessionID string `json:"session_id"`
+	}
+	switch typ {
+	case "message", "run_complete":
+		if json.Unmarshal(data, &f) != nil || f.SessionID == "" {
+			return
+		}
+	default:
+		return
+	}
+	h.ensure(ws, f.SessionID)
+}
+
+func (h *Host) ensure(ws, sid string) {
+	k := chatKey{ws, sid}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if c := h.chats[k]; c != nil {
+		c.active = time.Now()
+		return
+	}
+	if len(h.chats) >= maxHosts {
+		h.dropOldestLocked()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	c := &chatHost{clientID: newClientID(), cancel: cancel, active: time.Now(), calls: map[string]context.CancelFunc{}}
+	h.chats[k] = c
+	go h.run(ctx, k, c)
+}
+
+func (h *Host) dropOldestLocked() {
+	var oldest chatKey
+	var at time.Time
+	for k, c := range h.chats {
+		if h.runningLocked(k) {
+			continue
+		}
+		if at.IsZero() || c.active.Before(at) {
+			oldest, at = k, c.active
+		}
+	}
+	if c := h.chats[oldest]; c != nil {
+		c.cancel()
+		delete(h.chats, oldest)
+	}
+}
+
+func (h *Host) runningLocked(k chatKey) bool {
+	for _, s := range h.sessions {
+		if s.opts.WS == k.ws && s.opts.Chat == k.sid && !s.Exited() {
+			return true
+		}
+	}
+	return false
+}
+
+// run keeps the chat's client attached to crush.
+func (h *Host) run(ctx context.Context, k chatKey, c *chatHost) {
+	for ctx.Err() == nil {
+		err := h.crush.EventsWith(ctx, k.ws, c.clientID, crush.EventsOptions{
+			TerminalHost: true,
+			Open: func() {
+				// Crush attaches the client before it answers: now it can
+				// say which chat it views.
+				go func() {
+					if err := h.crush.SetCurrentSession(ctx, k.ws, c.clientID, k.sid); err != nil && ctx.Err() == nil {
+						slog.Debug("Terminal host could not report its chat", "session", k.sid, "error", err)
+					}
+				}()
+			},
+		}, func(ev json.RawMessage) { h.event(ctx, k, c, ev) })
+		if ctx.Err() != nil {
+			return
+		}
+		slog.Debug("Terminal host stream ended", "session", k.sid, "error", err)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(retryEvery):
+		}
+	}
+}
+
+// call is a terminal call as crush sends it.
+type call struct {
+	ID         string          `json:"id"`
+	ClientID   string          `json:"client_id"`
+	SessionID  string          `json:"session_id"`
+	ToolCallID string          `json:"tool_call_id"`
+	Op         string          `json:"op"`
+	Params     json.RawMessage `json:"params"`
+}
+
+func (h *Host) event(ctx context.Context, k chatKey, c *chatHost, raw json.RawMessage) {
+	var ev struct {
+		Type    string `json:"type"`
+		Payload struct {
+			Payload json.RawMessage `json:"payload"`
+		} `json:"payload"`
+	}
+	if json.Unmarshal(raw, &ev) != nil || ev.Type != "terminal_call" {
+		return
+	}
+	var cl call
+	if json.Unmarshal(ev.Payload.Payload, &cl) != nil || cl.ClientID != c.clientID {
+		return
+	}
+	if cl.Op == opCancel {
+		h.mu.Lock()
+		cancel := c.calls[cl.ID]
+		h.mu.Unlock()
+		if cancel != nil {
+			cancel()
+		}
+		return
+	}
+	cctx, cancel := context.WithCancel(ctx)
+	h.mu.Lock()
+	c.calls[cl.ID] = cancel
+	c.active = time.Now()
+	h.mu.Unlock()
+	go func() {
+		defer func() {
+			cancel()
+			h.mu.Lock()
+			delete(c.calls, cl.ID)
+			c.active = time.Now()
+			h.mu.Unlock()
+		}()
+		chat := cl.SessionID
+		if chat == "" {
+			chat = k.sid
+		}
+		r := h.exec(cctx, k.ws, chat, cl.Op, cl.Params)
+		if cctx.Err() != nil && ctx.Err() == nil {
+			// Withdrawn: crush no longer waits for it.
+			return
+		}
+		r.CallID = cl.ID
+		actx, acancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer acancel()
+		if err := h.crush.AnswerTerminal(actx, k.ws, c.clientID, r); err != nil {
+			slog.Warn("Could not answer a terminal call", "op", cl.Op, "error", err)
+		}
+	}()
+}
+
+// janitor lets go of chats done working and of old finished terminals.
+func (h *Host) janitor() {
+	for range time.Tick(30 * time.Second) {
+		h.mu.Lock()
+		for k, c := range h.chats {
+			if len(c.calls) == 0 && !h.runningLocked(k) && time.Since(c.active) > hostLinger {
+				c.cancel()
+				delete(h.chats, k)
+			}
+		}
+		for id, s := range h.sessions {
+			if s.Exited() && time.Since(s.started) > keepFinished {
+				delete(h.sessions, id)
+			}
+		}
+		h.mu.Unlock()
+	}
+}
+
+// startSession starts a terminal for a chat, one running at a time.
+func (h *Host) startSession(o Options) (*Session, error) {
+	h.mu.Lock()
+	if h.runningLocked(chatKey{o.WS, o.Chat}) {
+		h.mu.Unlock()
+		return nil, errActive
+	}
+	h.seq++
+	id := fmt.Sprintf("term-%d-%d", time.Now().Unix(), h.seq)
+	h.mu.Unlock()
+	if o.Env == nil && h.env != nil {
+		o.Env = h.env()
+	}
+	s, err := start(id, o, func(s *Session) {
+		if h.publish != nil {
+			h.publish(s.opts.WS, s.Info())
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	h.mu.Lock()
+	h.sessions[id] = s
+	h.mu.Unlock()
+	if h.publish != nil {
+		h.publish(o.WS, s.Info())
+	}
+	return s, nil
+}
+
+// Get returns a terminal by id.
+func (h *Host) Get(id string) (*Session, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	s, ok := h.sessions[id]
+	return s, ok
+}
+
+// Remove forgets a finished terminal.
+func (h *Host) Remove(id string) {
+	h.mu.Lock()
+	s := h.sessions[id]
+	if s != nil && s.Exited() {
+		delete(h.sessions, id)
+	}
+	h.mu.Unlock()
+	if s != nil && h.publish != nil {
+		info := s.Info()
+		info.Exited = true
+		h.publish(s.opts.WS, Info{ID: id, WS: info.WS, Chat: info.Chat, Exited: true, Code: -1})
+	}
+}
+
+// List describes the terminals, newest first.
+func (h *Host) List() []Info {
+	h.mu.Lock()
+	ss := make([]*Session, 0, len(h.sessions))
+	for _, s := range h.sessions {
+		ss = append(ss, s)
+	}
+	h.mu.Unlock()
+	out := make([]Info, 0, len(ss))
+	for _, s := range ss {
+		out = append(out, s.Info())
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Started > out[j].Started })
+	return out
+}
+
+// chatSessions lists a chat's terminals.
+func (h *Host) chatSessions(ws, chat string) []*Session {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var out []*Session
+	for _, s := range h.sessions {
+		if s.opts.WS == ws && s.opts.Chat == chat {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// Close kills every terminal, when mash stops.
+func (h *Host) Close() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, s := range h.sessions {
+		_ = s.Kill()
+	}
+	for _, c := range h.chats {
+		c.cancel()
+	}
+}

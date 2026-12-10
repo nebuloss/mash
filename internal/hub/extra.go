@@ -6,7 +6,15 @@ import "encoding/json"
 // It must not block.
 func (h *Hub) Observe(fn func(ws, typ, op string, data json.RawMessage)) {
 	h.mu.Lock()
-	h.observe = fn
+	h.observers = append(h.observers, fn)
+	h.mu.Unlock()
+}
+
+// AlsoOwn counts the crush clients fn reports as mash's own, like its
+// terminal hosts: they are not terminal apps viewing a chat.
+func (h *Hub) AlsoOwn(fn func(clientID string) bool) {
+	h.mu.Lock()
+	h.alsoOwn = fn
 	h.mu.Unlock()
 }
 
