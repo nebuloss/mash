@@ -11,6 +11,11 @@ phone or another computer, and talk to them: messages, photos and any file.
   screenshots, logs, archives, anything. Paste or drag and drop on a
   computer.
 - Start a session, stop a running one.
+- The agent's interactive terminals (crush 1.0), live in the page: watch
+  the agent drive one, or take the keyboard when it hands it to you, to
+  type a password or a 2FA code from your phone.
+- Compact a chat with what the summary should keep, read the summary
+  before it replaces anything, and undo it; see the plans Plan mode saved.
 
 ## How it works
 
@@ -21,8 +26,14 @@ the agent can open, unpack or grep it. Images also go to the model directly;
 the page sends a copy resized to 2000px, which providers accept, and keeps
 the original on disk. Small text files are attached as text.
 
-mash only watches crush while a page is open, and lets go shortly after
-the last one closes, so crush can still close projects and stop its server.
+mash follows crush's projects while a page is open, and with none open
+keeps only what it needs to run the agent's terminals: a chat that starts
+working gets mash as its terminal host, so the agent can open a terminal
+while your phone sleeps, and you hear of it. Projects nobody uses are let
+go, so crush can still close them and stop its server.
+
+When a terminal app shows the same chat, crush opens the agent's terminals
+there instead; mash hosts the chats no terminal app is in.
 
 ## Setup
 
@@ -103,5 +114,6 @@ make check build   # dist/mash for this machine
 make dist          # every platform, with SHA256SUMS: what a release ships
 ```
 
-The page is TypeScript in `web/`, built by Vite and embedded in the binary
+mash needs Go 1.26 (the version in `go.mod`; `go` fetches it if yours is
+older). The page is TypeScript in `web/`, built by Vite and embedded in the binary
 from `internal/web/dist`; `make` runs `npm ci` when needed.
