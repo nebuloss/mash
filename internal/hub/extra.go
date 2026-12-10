@@ -25,12 +25,18 @@ func (h *Hub) SetPaused(fn func() json.RawMessage) {
 	h.mu.Unlock()
 }
 
-// Hold keeps the hub watching crush with no browser open, while mash has
-// something to enforce.
-func (h *Hub) Hold(on bool) {
+// Hold keeps the hub watching crush with no browser open, for a reason
+// mash has (a paused chat to enforce, terminals to host), until each
+// reason lets go.
+func (h *Hub) Hold(reason string, on bool) {
 	h.mu.Lock()
-	changed := h.holding != on
-	h.holding = on
+	was := len(h.holding) > 0
+	if on {
+		h.holding[reason] = true
+	} else {
+		delete(h.holding, reason)
+	}
+	changed := was != (len(h.holding) > 0)
 	h.mu.Unlock()
 	if changed && on {
 		h.poke()

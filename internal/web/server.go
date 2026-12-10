@@ -71,7 +71,10 @@ func New(c *crush.Client, h *hub.Hub, store Store, logins *Logins, maxUpload int
 			b, _ := json.Marshal(srv.paused.list())
 			return b
 		})
-		h.Hold(srv.paused.len() > 0)
+		h.Hold("paused", srv.paused.len() > 0)
+		// A chat at work may open a terminal with no browser open: the
+		// agent then waits for the user, who must hear of it.
+		h.Hold("terminals", true)
 	}
 	dist, _ := fs.Sub(distFS, "dist")
 	files := http.FileServerFS(dist)

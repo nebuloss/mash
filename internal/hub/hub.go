@@ -61,7 +61,7 @@ type Hub struct {
 	observers []func(ws, typ, op string, data json.RawMessage)
 	alsoOwn   func(clientID string) bool
 	paused    func() json.RawMessage
-	holding   bool
+	holding   map[string]bool // Why the hub watches with no browser.
 }
 
 // stream is mash's attachment to one workspace. Each has its own client
@@ -88,6 +88,7 @@ func New(c *crush.Client) *Hub {
 		idle:    map[string]time.Time{},
 		views:   map[string]map[string]string{},
 		prompts: map[string]map[promptKey]*openPrompt{},
+		holding: map[string]bool{},
 	}
 }
 
@@ -170,7 +171,7 @@ func (h *Hub) Run(ctx context.Context) {
 
 func (h *Hub) poll(ctx context.Context) {
 	h.mu.Lock()
-	watching := len(h.subs) > 0 || time.Since(h.lastSub) < releaseAfter || h.holding
+	watching := len(h.subs) > 0 || time.Since(h.lastSub) < releaseAfter || len(h.holding) > 0
 	h.mu.Unlock()
 	if !watching {
 		h.stopAll()

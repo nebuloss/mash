@@ -105,7 +105,7 @@ func (p *pauses) update(fn func(m map[string]pause)) {
 
 // pausesChanged tells browsers and the hub.
 func (srv *Server) pausesChanged() {
-	srv.hub.Hold(srv.paused.len() > 0)
+	srv.hub.Hold("paused", srv.paused.len() > 0)
 	srv.hub.Publish("", "paused", srv.paused.list())
 }
 
