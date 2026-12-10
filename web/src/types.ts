@@ -38,6 +38,8 @@ export interface ToolResult {
   metadata?: string;
   data?: string;
   mime_type?: string;
+  /** Crush 1.0: the user ended it, not a failure. */
+  outcome?: 'denied' | 'cancelled' | 'interrupted';
 }
 export interface ToolResultPart { type: 'tool_result'; data: ToolResult }
 /** An attachment; mash replaces its bytes with where to fetch them. */
@@ -66,6 +68,8 @@ export interface Message {
   model_name?: string;
   created_at: number;
   updated_at?: number;
+  /** Crush 1.0: the summary a compaction left in place of older messages. */
+  is_summary_message?: boolean;
 }
 
 /** What the event stream sends first and whenever the projects change. */

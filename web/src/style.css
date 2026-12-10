@@ -1105,3 +1105,26 @@ body { background: var(--z-side); }
    something: it offers to. */
 .update-bar { position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 65; display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 16px; border-radius: var(--shape-full); background: var(--primary-container); color: var(--on-primary-container); box-shadow: 0 4px 16px rgba(0, 0, 0, .25); font: 500 14px/20px var(--font); white-space: nowrap; }
 .update-bar .text-btn { color: inherit; }
+
+/* A tool call the user stopped, denied or cut short: told calmly, it did
+   not fail. */
+.tool.stopped { box-shadow: inset 3px 0 0 var(--outline); }
+.t-ended { font: 500 11.5px/16px var(--font); letter-spacing: .3px; color: var(--on-surface-variant); background: color-mix(in srgb, var(--on-surface) 8%, transparent); padding: 2px 8px; border-radius: var(--shape-full); }
+
+/* Compaction: the sheet and the summary that stands in for older messages. */
+.compact-field textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 64px; font: 400 14px/20px var(--font); }
+.compact-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.compact-wait { display: flex; align-items: center; gap: 12px; padding: 24px 0; color: var(--on-surface-variant); }
+.compact-stats { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.compact-stats .chip { font: 500 12.5px/18px var(--font); padding: 4px 10px; border-radius: var(--shape-full); background: var(--z-tint, color-mix(in srgb, var(--primary) 10%, transparent)); color: var(--on-surface); }
+.compact-text { max-height: 45vh; overflow-y: auto; border: 1px solid var(--z-line, var(--outline-variant)); border-radius: 12px; padding: 4px 14px; background: var(--z-chat, transparent); }
+.compact-undo { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--z-line, var(--outline-variant)); color: var(--on-surface-variant); font: 400 13.5px/20px var(--font); }
+.summary-card { box-shadow: inset 3px 0 0 var(--primary); }
+.summary-card .icon { color: var(--primary); }
+.summary-body { padding: 4px 14px 12px; }
+.summary-body .text-btn { margin-top: 8px; }
+
+/* Saved plans. */
+.plan-row .file-path { white-space: normal; }
+.plan-text { padding: 4px 14px; border-left: 3px solid var(--z-line, var(--outline-variant)); margin: 6px 0 4px 4px; }
+.plan-acts { display: flex; gap: 8px; flex-wrap: wrap; padding: 4px 0 12px 4px; }

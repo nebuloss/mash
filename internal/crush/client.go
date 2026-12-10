@@ -112,6 +112,8 @@ type Session struct {
 	UpdatedAt        int64   `json:"updated_at"`
 	IsBusy           bool    `json:"is_busy"`
 	AttachedClients  int     `json:"attached_clients"`
+	// The message holding the chat's latest compaction summary, if any.
+	SummaryMessageID string `json:"summary_message_id,omitempty"`
 	// The agent's to-do list, which only crush keeps: without it here, a
 	// page opened later would not see it.
 	Todos []Todo `json:"todos,omitempty"`
@@ -285,7 +287,48 @@ func (c *Client) InitPrompt(ctx context.Context, ws string) (string, error) {
 
 // Summarize compacts a session, as crush's /compact does.
 func (c *Client) Summarize(ctx context.Context, ws, sid string) error {
-	return c.doWith(c.long, ctx, http.MethodPost, "/workspaces/"+url.PathEscape(ws)+"/agent/sessions/"+url.PathEscape(sid)+"/summarize", nil, nil)
+	return c.SummarizeWith(ctx, ws, sid, "")
+}
+
+func summarizePath(ws, sid string) string {
+	return "/workspaces/" + url.PathEscape(ws) + "/agent/sessions/" + url.PathEscape(sid) + "/summarize"
+}
+
+// summarizeBody is what crush 1.0 takes with a compaction: what the
+// summary should keep in mind. Older crush ignores it.
+func summarizeBody(instructions string) any {
+	if instructions == "" {
+		return nil
+	}
+	return map[string]string{"instructions": instructions}
+}
+
+// SummarizeWith compacts a session, the summary minding instructions.
+func (c *Client) SummarizeWith(ctx context.Context, ws, sid, instructions string) error {
+	return c.doWith(c.long, ctx, http.MethodPost, summarizePath(ws, sid), summarizeBody(instructions), nil)
+}
+
+// SummarizePreview writes a compaction without adopting it (crush 1.0):
+// the summary, how many messages it replaces and keeps. It is handed back
+// as crush sent it, since accepting it takes it exactly so.
+func (c *Client) SummarizePreview(ctx context.Context, ws, sid, instructions string) (json.RawMessage, error) {
+	var out json.RawMessage
+	return out, c.doWith(c.long, ctx, http.MethodPost, summarizePath(ws, sid)+"/preview", summarizeBody(instructions), &out)
+}
+
+// AcceptSummary adopts a previewed compaction.
+func (c *Client) AcceptSummary(ctx context.Context, ws, sid string, preview json.RawMessage) error {
+	return c.doWith(c.long, ctx, http.MethodPost, summarizePath(ws, sid)+"/preview/accept", preview, nil)
+}
+
+// DiscardSummary throws a previewed compaction away.
+func (c *Client) DiscardSummary(ctx context.Context, ws, sid, checkpoint string) error {
+	return c.do(ctx, http.MethodDelete, summarizePath(ws, sid)+"/preview/"+url.PathEscape(checkpoint), nil, nil)
+}
+
+// UndoSummary restores what the session's latest compaction replaced.
+func (c *Client) UndoSummary(ctx context.Context, ws, sid string) error {
+	return c.do(ctx, http.MethodDelete, summarizePath(ws, sid), nil, nil)
 }
 
 // Shell runs a command in the workspace without the model, as crush's

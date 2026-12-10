@@ -25,6 +25,7 @@ export class SlashMenu {
     list.splice(1, 0, { kind: 'builtin', id: 'rename', name: 'rename', description: 'Rename this chat' });
     list.push({ kind: 'builtin', id: 'subagent', name: 'subagent', description: 'Start a subagent from this chat, with a task you write' });
     list.push({ kind: 'builtin', id: 'files', name: 'files', description: 'Files this chat changed, with diffs' });
+    list.push({ kind: 'builtin', id: 'plans', name: 'plans', description: 'Plans saved by Plan mode in this project' });
     list.push({ kind: 'builtin', id: 'health', name: 'health', description: 'Language servers and MCP servers of this project' });
     list.splice(2, 0, { kind: 'builtin', id: 'note', name: 'note', description: 'Leave the agent a note for its next turn, without starting one' });
     this.app.store.commands.set(ws, { at: Date.now(), list });
@@ -144,6 +145,8 @@ export class SlashMenu {
       else if (c.id === 'subagent') app.newSub.open(cur.ws, cur.sid);
       else if (c.id === 'files') void app.files.open(cur.ws, cur.sid);
       else if (c.id === 'health') app.health.open(cur.ws);
+      else if (c.id === 'compact') app.compactor.open(cur.ws, cur.sid);
+      else if (c.id === 'plans') void app.plans.open(cur.ws);
       else if (c.id === 'note') app.dialogs.askFields('/note', 'The agent reads it at the start of its next turn; nothing runs now.', [{ id: 'text', label: 'Note', required: true }], (v) => void app.composer.note(v.text || ''));
       else void this.run(c, {});
       return;
@@ -169,7 +172,6 @@ export class SlashMenu {
     if (!cur) return;
     try {
       await this.app.api.post(Api.session(cur.ws, cur.sid) + '/command', { kind: c.kind, id: c.id, client_id: c.client_id, args });
-      if (c.id === 'compact') Toaster.show('Compacting this chat…');
     } catch (e) {
       Toaster.show(`/${c.name} failed: ${(e as Error).message}`, true);
     }

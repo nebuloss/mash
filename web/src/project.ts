@@ -186,7 +186,10 @@ export class ProjectView {
     const link = button('text-btn', '');
     link.innerHTML = ICON.link + '<span>Copy link</span>';
     link.onclick = () => app.router.copy(ws, ProjectView.SID);
-    head.append(add, health, link);
+    const plans = button('text-btn', '');
+    plans.innerHTML = ICON.plan + '<span>Saved plans</span>';
+    plans.onclick = () => void app.plans.open(ws);
+    head.append(add, health, plans, link);
     box.append(head);
     const chats = (store.sessions[ws] || []).filter((s) => !s.parent_session_id).sort((a, b) => b.updated_at - a.updated_at);
     if (!chats.length) {

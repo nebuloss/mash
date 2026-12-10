@@ -1,7 +1,5 @@
-import { Api } from './api';
 import { el } from './dom';
 import { ICON } from './icons';
-import { Toaster } from './toast';
 import { Fmt } from './format';
 import type { MashApp } from './app';
 
@@ -69,7 +67,7 @@ export class Header {
     c.type = 'button';
     c.innerHTML = ICON.compress;
     c.append(el('span', 'ctx-compact-label', 'Compact'));
-    c.title = busy ? 'Compact once the agent is done' : 'Compact: summarize the chat so far to free the context';
+    c.title = busy ? 'Compact once the agent is done' : 'Compact: summarize the older part of the chat to free the context';
     c.disabled = !!busy || this.compacting;
     c.onclick = () => void this.compact(ws, sid);
     box.append(c);
@@ -83,10 +81,7 @@ export class Header {
     this.compacting = true;
     this.render();
     try {
-      await this.app.api.post(Api.session(ws, sid) + '/command', { kind: 'builtin', id: 'compact' });
-      Toaster.show('Compacting this chat…');
-    } catch (e) {
-      Toaster.show('Could not compact: ' + (e as Error).message, true);
+      this.app.compactor.open(ws, sid);
     } finally {
       this.compacting = false;
       this.render();

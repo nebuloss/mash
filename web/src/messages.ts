@@ -123,7 +123,37 @@ export class MessageRenderer {
   }
 
   /** Thinking, text, tool calls with their results, reports. */
+  /**
+   * A compaction's summary: folded, as it stands in for older messages
+   * rather than saying anything new; the latest one can be undone.
+   */
+  private summary(m: Message, wrap: HTMLElement): HTMLElement {
+    const text = (m.parts || []).map((p) => (p.type === 'text' ? p.data.text : '')).join('');
+    const streaming = Store.streaming(m);
+    wrap.classList.add('summary-msg');
+    const head: Node[] = [iconNode('compress'), el('span', 't-name', streaming ? 'Summarizing the chat…' : 'Chat compacted'), el('span', 't-arg', 'older messages summarized here')];
+    if (streaming) {
+      const st = el('span', 't-state');
+      st.append(el('span', 'spinner'));
+      head.push(st);
+    }
+    const body = el('div', 'summary-body');
+    if (text) body.append(this.app.md.node(text, 'md', !streaming));
+    const cur = this.store.cur;
+    const s = cur ? this.store.sessionOf(cur.ws, cur.sid) : undefined;
+    if (cur && !streaming && s?.summary_message_id === m.id) {
+      const undo = el('button', 'text-btn small', 'Undo this compaction');
+      undo.type = 'button';
+      undo.disabled = !!s.is_busy;
+      undo.onclick = () => void this.app.compactor.undo(cur.ws, cur.sid);
+      body.append(undo);
+    }
+    wrap.append(this.details('summary:' + m.id, 'tool summary-card', head, body));
+    return wrap;
+  }
+
   private assistant(m: Message, wrap: HTMLElement): HTMLElement {
+    if (m.is_summary_message) return this.summary(m, wrap);
     const parts = m.parts || [];
     const streaming = Store.streaming(m);
     let group: HTMLElement | null = null;
@@ -162,12 +192,15 @@ export class MessageRenderer {
           wrap.append(this.attachment(p.data, this.partURL(m, i)));
           break;
         case 'finish':
-          if (p.data.reason === 'error' || p.data.message) {
+          // Stopped by the user, with or without a word for it: calm.
+          if (p.data.reason === 'canceled' || /^user (canceled|cancelled)/i.test(p.data.message || '')) {
+            wrap.append(el('div', 'notice info', 'Stopped.'));
+          } else if (p.data.reason === 'error' || p.data.message) {
             const n = el('div', 'notice error');
             n.innerHTML = ICON.alert;
             n.append(el('span', null, [p.data.message, p.data.details].filter(Boolean).join(': ') || 'The run failed.'));
             wrap.append(n);
-          } else if (p.data.reason === 'canceled') wrap.append(el('div', 'notice info', 'Stopped.'));
+          }
           break;
         default:
           break;
@@ -242,16 +275,32 @@ export class MessageRenderer {
     return wrap;
   }
 
+  /**
+   * How a tool call was ended by the user rather than failing: crush 1.0
+   * says so; older crush only words it.
+   */
+  static outcome(r: ToolResult | undefined): 'denied' | 'cancelled' | 'interrupted' | null {
+    if (!r) return null;
+    if (r.outcome) return r.outcome;
+    if (!r.is_error) return null;
+    const c = (r.content || '').trim();
+    if (/^user (canceled|cancelled)/i.test(c)) return 'cancelled';
+    if (/^(permission denied|user denied|the user denied)/i.test(c)) return 'denied';
+    return null;
+  }
+
   private tool(call: ToolCall): HTMLElement {
     const r = this.store.results.get(call.id);
     const live = r ? undefined : this.store.progress.get(call.id);
-    const node = this.details('tool:' + call.id, 'tool' + (r ? (r.is_error ? ' err' : ' ok') : ''), [], null, live !== undefined);
+    const ended = MessageRenderer.outcome(r);
+    const node = this.details('tool:' + call.id, 'tool' + (r ? (ended ? ' stopped' : r.is_error ? ' err' : ' ok') : ''), [], null, live !== undefined);
     node.dataset.call = call.id;
     const sum = node.querySelector('summary')!;
     const arg = el('span', 't-arg', MessageRenderer.toolArg(call.name, call.input));
     arg.title = arg.textContent || '';
     const state = el('span', 't-state');
     if (!r) state.append(el('span', 'spinner'));
+    else if (ended) state.append(el('span', 't-ended', ended));
     else state.innerHTML = r.is_error ? ICON.err : ICON.ok;
     const diff = MessageRenderer.toolDiff(call, r);
     const stats = diff && Diff.stats(diff);
@@ -288,7 +337,7 @@ export class MessageRenderer {
       }
       const out = MessageRenderer.toolOutput(call, r);
       if (out.trim()) {
-        const lab = el('div', 't-label', r.is_error ? 'error' : 'output');
+        const lab = el('div', 't-label', ended || (r.is_error ? 'error' : 'output'));
         lab.append(Clipboard.button(() => out, 'Copy output'));
         body.append(lab, this.longPre('out:' + call.id, out));
       }

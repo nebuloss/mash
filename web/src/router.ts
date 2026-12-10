@@ -13,7 +13,7 @@ interface Route {
   /** A subagent, by the call that started it. */
   call?: string;
   msg?: string;
-  panel?: 'files' | 'health';
+  panel?: 'files' | 'health' | 'plans';
   newSub?: boolean;
 }
 
@@ -72,7 +72,7 @@ export class Router {
     if (h?.[1]) r.msg = decodeURIComponent(h[1]);
     const q = new URLSearchParams(l.search);
     const p = q.get('panel');
-    if (p === 'files' || p === 'health') r.panel = p;
+    if (p === 'files' || p === 'health' || p === 'plans') r.panel = p;
     if (q.get('new') === 'subagent') r.newSub = true;
     return r;
   }
@@ -202,6 +202,7 @@ export class Router {
       if (r.panel && cur) {
         if (r.panel === 'files' && !ProjectView.is(cur.sid)) void app.files.open(cur.ws, cur.sid);
         if (r.panel === 'health') app.health.open(cur.ws);
+        if (r.panel === 'plans') void app.plans.open(cur.ws);
       }
     } finally {
       this.applying = false;
@@ -276,7 +277,7 @@ export class Router {
   }
 
   /** A panel opened or closed: the URL says so, so Back closes it. */
-  panel(name: 'files' | 'health' | null): void {
+  panel(name: 'files' | 'health' | 'plans' | null): void {
     if (this.applying) return;
     const u = new URL(location.href);
     if (name) {

@@ -4,6 +4,8 @@ import { Api } from './api';
 import { ChatView } from './chat';
 import { Composer } from './composer';
 import { Dialogs } from './dialogs';
+import { Compactor } from './compact';
+import { Plans } from './plans';
 import { el, Saved } from './dom';
 import { Fmt } from './format';
 import { Header } from './header';
@@ -60,6 +62,7 @@ export class MashApp {
   readonly api = new Api(() => this.showLogin());
   readonly menu = new ContextMenu();
   readonly dialogs = new Dialogs(this.ui);
+  readonly compactor = new Compactor(this);
   readonly stopper = new Stopper(this);
   readonly sidebar = new Sidebar(this);
   readonly models = new ModelPicker(this);
@@ -78,6 +81,7 @@ export class MashApp {
   readonly todos = new TodoStrip(this);
   readonly files = new FilesChanged(this);
   readonly health = new ProjectHealth(this);
+  readonly plans = new Plans(this);
   readonly pwa = new Pwa(this);
   readonly newSub = new NewSubagent(this);
   readonly projects = new ProjectView(this);

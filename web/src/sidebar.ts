@@ -617,6 +617,7 @@ export class Sidebar {
         this.render();
       } }] : []),
       { icon: 'tune', label: 'Project health…', run: () => this.app.health.open(w.id) },
+      { icon: 'plan', label: 'Saved plans…', run: () => void this.app.plans.open(w.id) },
       '-',
       ...this.app.modes.entries(w.id),
     ];
