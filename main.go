@@ -95,6 +95,7 @@ func runServe(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	listen := fs.String("listen", envOr("MASH_LISTEN", ":8795"), "address to listen on")
 	publicURL := fs.String("url", os.Getenv("MASH_URL"), "URL devices use to reach this server (default: http://<LAN address>:<port>)")
+	proxies := fs.String("trusted-proxies", os.Getenv("MASH_TRUSTED_PROXIES"), "comma-separated addresses of reverse proxies whose X-Forwarded headers to trust")
 	socket := fs.String("socket", envOr("MASH_SOCKET", crush.DefaultSocket()), "crush server socket")
 	dataDir := fs.String("data", defaultDataDir(), "data directory for secrets")
 	maxUpload := fs.Int64("max-upload", 2<<30, "largest upload in bytes")
@@ -152,6 +153,16 @@ func runServe(args []string) error {
 	}()
 
 	web.Version = version
+	for _, a := range strings.Split(*proxies, ",") {
+		if a = strings.TrimSpace(a); a == "" {
+			continue
+		}
+		ip := net.ParseIP(a)
+		if ip == nil {
+			return fmt.Errorf("trusted proxy %q is not an IP address", a)
+		}
+		web.TrustedProxies = append(web.TrustedProxies, ip)
+	}
 	srv := &http.Server{
 		Handler:           web.New(c, h, store, logins, *maxUpload),
 		ReadHeaderTimeout: 15 * time.Second,

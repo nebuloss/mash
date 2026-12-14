@@ -1,6 +1,9 @@
 package web
 
 import (
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -52,5 +55,21 @@ func TestResolveImage(t *testing.T) {
 		if got := resolveImage("/work", in); got != want {
 			t.Errorf("%s: got %s, want %s", in, got, want)
 		}
+	}
+}
+
+// Not parallel: it sets the package's trusted proxies.
+func TestTrustedProxy(t *testing.T) {
+	defer func(old []net.IP) { TrustedProxies = old }(TrustedProxies)
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.RemoteAddr = "10.0.50.1:4242"
+	r.Header.Set("X-Forwarded-Proto", "https")
+	r.Header.Set("X-Forwarded-For", "6.6.6.6, 10.0.40.2")
+	if isHTTPS(r) || clientIP(r) != "10.0.50.1" {
+		t.Fatal("an untrusted proxy's headers were believed")
+	}
+	TrustedProxies = []net.IP{net.ParseIP("10.0.50.1")}
+	if !isHTTPS(r) || clientIP(r) != "10.0.40.2" {
+		t.Fatalf("a trusted proxy's headers were ignored: %v %s", isHTTPS(r), clientIP(r))
 	}
 }

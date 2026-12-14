@@ -150,16 +150,31 @@ func isHTTPS(r *http.Request) bool {
 	return r.TLS != nil || (fromProxy(r) && strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"))
 }
 
-// fromProxy reports whether a request came through a reverse proxy on this
-// machine, the only one whose X-Forwarded headers mean anything: anyone
-// else could write them.
+// TrustedProxies are the reverse proxies, besides one on this machine,
+// whose X-Forwarded headers mash believes (MASH_TRUSTED_PROXIES).
+var TrustedProxies []net.IP
+
+// fromProxy reports whether a request came through a reverse proxy mash
+// trusts: one on this machine, or one listed in TrustedProxies. Anyone
+// else could write X-Forwarded headers.
 func fromProxy(r *http.Request) bool {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return false
 	}
 	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
+	if ip == nil {
+		return false
+	}
+	if ip.IsLoopback() {
+		return true
+	}
+	for _, p := range TrustedProxies {
+		if p.Equal(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 // authed reports how a request is authenticated: "cookie", "token" or "".

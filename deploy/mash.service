@@ -16,6 +16,9 @@ RestartSec=3
 # e.g. through a reverse proxy.
 #Environment=MASH_URL=https://crush.example.com
 #Environment=MASH_LISTEN=:8795
+# The proxy's address, when it runs on another machine, so mash believes
+# its X-Forwarded headers (HTTPS cookies, the devices' real addresses).
+#Environment=MASH_TRUSTED_PROXIES=10.0.0.1
 
 [Install]
 WantedBy=default.target
