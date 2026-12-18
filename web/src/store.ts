@@ -56,6 +56,8 @@ export class Store {
   /** Chats whose subagents are unfolded, or folded, by hand. */
   readonly openChats = new Set<string>();
   readonly shutChats = new Set<string>();
+  /** Chats listing their finished subagents too. */
+  readonly pastKids = new Set<string>();
   readonly activity = new Map<string, Activity>();
   readonly fetchedActivity = new Set<string>();
   /** Per project, the "/" menu and the models, with when they were read. */

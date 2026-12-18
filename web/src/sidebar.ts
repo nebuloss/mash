@@ -128,7 +128,20 @@ export class Sidebar {
       for (const k of kids) this.index.set('s:' + k.id, { kind: 's', ws: w.id, s: k, parent: s.id });
       if (open) {
         const sub = el('div', 'tree-group');
-        for (const k of kids) sub.append(this.subRow(w.id, k));
+        // Finished subagents pile up: unless asked for, only the ones that
+        // matter now are listed, the rest sit behind one row.
+        const all = store.openChats.has(s.id) || store.pastKids.has(s.id);
+        const live = all ? kids : kids.filter((k) => this.live(w.id, k));
+        for (const k of live) sub.append(this.subRow(w.id, k));
+        const past = kids.length - live.length;
+        if (past) {
+          const more = button('show-more sub-more', `${past} earlier ${past > 1 ? 'subagents' : 'subagent'}`);
+          more.onclick = () => {
+            store.pastKids.add(s.id);
+            this.render();
+          };
+          sub.append(more);
+        }
         if (drafting) {
           const row = el('div', 'tree-row sub-row state active draft');
           row.insertAdjacentHTML('beforeend', ICON.botSm);
@@ -151,6 +164,12 @@ export class Sidebar {
     return group;
   }
 
+  /** Whether a subagent matters now: working, looked at, or waiting. */
+  private live(ws: string, k: Session): boolean {
+    const store = this.store;
+    return !!k.is_busy || store.isCur(ws, k.id) || this.app.pauser.isPaused(k.id) || this.app.prompts.waiting(ws, k.id) || store.unread.has(Store.key(ws, k.id));
+  }
+
   /** Whether a chat shows its subagents: by hand, or while they matter. */
   private unfolded(s: Session, kids: Session[], watching: boolean): boolean {
     const store = this.store;
@@ -165,6 +184,7 @@ export class Sidebar {
     } else {
       store.shutChats.add(sid);
       store.openChats.delete(sid);
+      store.pastKids.delete(sid);
     }
     this.render();
   }
@@ -203,8 +223,11 @@ export class Sidebar {
     b.title = s.title || 'New chat';
     this.app.menu.bind(b, () => this.chatMenu(ws, s));
     if (kids.length) {
-      const c = el('span', 'count', String(kids.length));
-      c.title = kids.length + (kids.length > 1 ? ' subagents' : ' subagent');
+      // The count is of the subagents at work; idle ones only show as a total.
+      const busy = kids.filter((k) => k.is_busy).length;
+      const total = kids.length + (kids.length > 1 ? ' subagents' : ' subagent');
+      const c = el('span', 'count' + (busy ? ' live' : ' idle'), busy ? `${busy} running` : String(kids.length));
+      c.title = busy ? `${busy} of ${total} running` : total + ', none running';
       b.append(c);
     }
     if (this.app.prompts.waiting(ws, s.id)) {
