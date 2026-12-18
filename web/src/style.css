@@ -335,6 +335,8 @@ details[open] > summary .chev { transform: rotate(180deg); }
 .report .r-head { display: flex; align-items: center; gap: 8px; font: 500 13px/20px var(--font); color: var(--tertiary); margin-bottom: 4px; }
 .report .r-head .icon { width: 18px; height: 18px; }
 .report.failed { box-shadow: inset 3px 0 0 var(--error); }
+.report.stopped { box-shadow: inset 3px 0 0 var(--outline); }
+.report.stopped .r-head { color: var(--on-surface-variant); }
 .shell { background: var(--code-bg); color: var(--code-fg); border-radius: var(--shape-m); padding: 12px 14px; font: 12.5px/1.5 var(--mono); white-space: pre-wrap; overflow-x: auto; margin: 8px 0; }
 .shell .cmd { color: var(--primary); }
 .notice { border-radius: var(--shape-m); padding: 10px 14px; font-size: 14px; margin: 8px 0; display: flex; gap: 10px; align-items: flex-start; }

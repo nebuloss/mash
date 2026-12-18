@@ -390,10 +390,13 @@ export class MessageRenderer {
   }
 
   private report(r: Report): HTMLElement {
-    const d = el('div', 'report' + (r.failed ? ' failed' : ''));
+    // A subagent the user stopped did not fail: say so calmly.
+    const stopped = r.failed && /^stopped:|cancel+ed by the user|interrupted/i.test((r.output || '').trim());
+    const failed = r.failed && !stopped;
+    const d = el('div', 'report' + (failed ? ' failed' : stopped ? ' stopped' : ''));
     const head = el('div', 'r-head');
-    head.innerHTML = r.failed ? ICON.alert : ICON.botSm;
-    head.append(document.createTextNode(`${r.label || 'Subagent'} ${r.failed ? 'failed' : 'reported'}${r.model ? ' · ' + r.model : ''}`));
+    head.innerHTML = failed ? ICON.alert : ICON.botSm;
+    head.append(document.createTextNode(`${r.label || 'Subagent'} ${failed ? 'failed' : stopped ? 'stopped' : 'reported'}${r.model ? ' · ' + r.model : ''}`));
     d.append(head, this.app.md.node(r.output || ''));
     return d;
   }

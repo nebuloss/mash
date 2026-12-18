@@ -122,7 +122,7 @@ export class Sidebar {
       shown++;
       const d = this.app.newSub.current();
       const drafting = !!d && d.ws === w.id && d.parent === s.id;
-      const open = this.unfolded(s, kids, watching) || drafting;
+      const open = this.unfolded(w.id, s, kids) || drafting;
       group.append(this.chatRow(w.id, s, viewed, kids, open));
       this.index.set('c:' + s.id, { kind: 'c', ws: w.id, s, kids: kids.length, open });
       for (const k of kids) this.index.set('s:' + k.id, { kind: 's', ws: w.id, s: k, parent: s.id });
@@ -171,9 +171,9 @@ export class Sidebar {
   }
 
   /** Whether a chat shows its subagents: by hand, or while they matter. */
-  private unfolded(s: Session, kids: Session[], watching: boolean): boolean {
+  private unfolded(ws: string, s: Session, kids: Session[]): boolean {
     const store = this.store;
-    return !!(kids.length && !store.shutChats.has(s.id) && (watching || store.openChats.has(s.id) || kids.some((k) => k.is_busy)));
+    return !!(kids.length && !store.shutChats.has(s.id) && (store.openChats.has(s.id) || kids.some((k) => this.live(ws, k))));
   }
 
   private setUnfolded(sid: string, open: boolean): void {
