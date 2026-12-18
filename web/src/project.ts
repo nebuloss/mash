@@ -72,8 +72,7 @@ export class ProjectView {
       box.append(el('p', 'project-none', store.running ? 'No project open. Start crush in a project on the machine.' : 'No crush is running. Start crush in a project on the machine; it shows up here by itself.'));
       return box;
     }
-    const latest = (ws: string): number => Math.max(0, ...(store.sessions[ws] || []).map((s) => s.updated_at));
-    const ws = [...store.workspaces].sort((a, b) => latest(b.id) - latest(a.id));
+    const ws = store.ranked();
     const grid = el('div', 'home-grid');
     for (const w of ws) {
       const chats = (store.sessions[w.id] || []).filter((s) => !s.parent_session_id).sort((a, b) => b.updated_at - a.updated_at);

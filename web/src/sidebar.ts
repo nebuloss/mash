@@ -58,7 +58,7 @@ export class Sidebar {
     const focusKey = focused?.dataset.key ?? null;
     this.index.clear();
     nav.replaceChildren();
-    for (const w of store.workspaces) {
+    for (const w of store.ranked()) {
       const folded = store.folded.has(w.path);
       const box = el('div', 'tree-project' + (folded ? ' folded' : ''));
       const head = el('div', 'tree-row project-row state');
@@ -85,7 +85,14 @@ export class Sidebar {
         e.stopPropagation();
         void this.app.newSession(w.id);
       };
-      head.append(el('span', 'label', Fmt.base(w.path)), add);
+      head.append(el('span', 'label', Fmt.base(w.path)));
+      const working = (store.sessions[w.id] || []).filter((s) => s.is_busy).length;
+      if (working) {
+        const c = el('span', 'count live', `${working} working`);
+        c.title = `${working} chat${working > 1 ? 's' : ''} at work`;
+        head.append(c);
+      }
+      head.append(add);
       this.app.menu.bind(head, () => this.projectMenu(w));
       box.append(head);
 

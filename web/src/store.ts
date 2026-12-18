@@ -121,6 +121,13 @@ export class Store {
     return true;
   }
 
+  /** The projects, those at work first, then by their latest chat. */
+  ranked(): Workspace[] {
+    const busy = (w: Workspace): number => ((this.sessions[w.id] || []).some((s) => s.is_busy) ? 1 : 0);
+    const latest = (w: Workspace): number => Math.max(0, ...(this.sessions[w.id] || []).map((s) => s.updated_at));
+    return [...this.workspaces].sort((a, b) => busy(b) - busy(a) || latest(b) - latest(a));
+  }
+
   /** The sessions shown as working in a project, subagents included. */
   busySessions(ws: string): string[] {
     const out = (this.sessions[ws] || []).filter((s) => s.is_busy).map((s) => s.id);
