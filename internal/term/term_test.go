@@ -145,3 +145,35 @@ func TestClientIDIsAUUIDThatSortsLast(t *testing.T) {
 		t.Fatalf("id %s", id)
 	}
 }
+
+func TestJanitorKeepsALiveRunButReapsAFinishedChat(t *testing.T) {
+	h := host(t)
+	mk := func(running bool) *chatHost {
+		_, cancel := context.WithCancel(context.Background())
+		return &chatHost{
+			clientID: newClientID(), cancel: cancel, running: running,
+			active: time.Now().Add(-2 * hostLinger),
+			calls:  map[string]context.CancelFunc{}, ready: make(chan struct{}),
+		}
+	}
+	live := chatKey{"ws", "live"}
+	done := chatKey{"ws", "done"}
+	h.chats[live] = mk(true)
+	h.chats[done] = mk(false)
+
+	h.sweep()
+	if _, ok := h.chats[live]; !ok {
+		t.Fatal("dropped a host with a live run; crush would cancel the subagent")
+	}
+	if _, ok := h.chats[done]; ok {
+		t.Fatal("kept a host whose run ended and went quiet")
+	}
+
+	// Once the run ends and the chat stays quiet, the host is let go.
+	h.chats[live].running = false
+	h.chats[live].active = time.Now().Add(-2 * hostLinger)
+	h.sweep()
+	if _, ok := h.chats[live]; ok {
+		t.Fatal("kept a finished, quiet host")
+	}
+}

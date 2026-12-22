@@ -19,7 +19,7 @@ import (
 const (
 	hostLinger   = 3 * time.Minute
 	keepFinished = time.Hour // How long a finished terminal stays to look at.
-	maxHosts     = 24
+	maxHosts     = 64
 	retryEvery   = 3 * time.Second
 )
 
@@ -47,9 +47,14 @@ type chatHost struct {
 	clientID string
 	cancel   context.CancelFunc
 	active   time.Time // Last sign of a run.
-	calls    map[string]context.CancelFunc
-	ready    chan struct{} // Closed once crush knows the client views the chat.
-	once     sync.Once
+	// running is true while the session's run is live. Crush cancels the
+	// run in a session no client views once its viewer leaves, so the
+	// janitor must not drop the host (its only viewer) mid-run; a long,
+	// quiet tool call emits no events, so elapsed time alone is no guide.
+	running bool
+	calls   map[string]context.CancelFunc
+	ready   chan struct{} // Closed once crush knows the client views the chat.
+	once    sync.Once
 }
 
 // NewHost returns a terminal host for the crush server behind c.
@@ -97,7 +102,13 @@ func (h *Host) Observe(ws, typ, _ string, data json.RawMessage) {
 	default:
 		return
 	}
-	h.ensure(ws, f.SessionID)
+	c := h.ensure(ws, f.SessionID)
+	// A message means the session's run is live; run_complete ends it. The
+	// janitor keeps a host whose run is live, so crush does not cancel the
+	// unwatched subagent while it is still working.
+	h.mu.Lock()
+	c.running = typ == "message"
+	h.mu.Unlock()
 }
 
 // Prepare makes mash the chat's terminal host before its agent starts,
@@ -138,12 +149,20 @@ func (h *Host) ensure(ws, sid string) *chatHost {
 func (h *Host) dropOldestLocked() {
 	var oldest chatKey
 	var at time.Time
-	for k, c := range h.chats {
-		if h.runningLocked(k) {
-			continue
+	// First look for a host with nothing going on; only if every host has a
+	// live run fall back to one, so a full table does not cancel a working
+	// subagent while an idle host could go instead. Never a running terminal.
+	for _, incLive := range []bool{false, true} {
+		for k, c := range h.chats {
+			if h.runningLocked(k) || (!incLive && c.running) {
+				continue
+			}
+			if at.IsZero() || c.active.Before(at) {
+				oldest, at = k, c.active
+			}
 		}
-		if at.IsZero() || c.active.Before(at) {
-			oldest, at = k, c.active
+		if !at.IsZero() {
+			break
 		}
 	}
 	if c := h.chats[oldest]; c != nil {
@@ -177,6 +196,17 @@ func (h *Host) run(ctx context.Context, k chatKey, c *chatHost) {
 						return
 					}
 					c.once.Do(func() { close(c.ready) })
+					// Session events always report is_busy=false, so read
+					// the real state from REST on every (re)connect: keep
+					// hosting while the run is live, and recover from a
+					// run_complete missed during a stream gap.
+					if s, err := h.crush.Session(ctx, k.ws, k.sid); err == nil {
+						busy, _ := s["is_busy"].(bool)
+						h.mu.Lock()
+						c.running = busy
+						c.active = time.Now()
+						h.mu.Unlock()
+					}
 				}()
 			},
 		}, func(ev json.RawMessage) { h.event(ctx, k, c, ev) })
@@ -212,15 +242,17 @@ func (h *Host) event(ctx context.Context, k chatKey, c *chatHost, raw json.RawMe
 	if json.Unmarshal(raw, &ev) != nil {
 		return
 	}
-	if ev.Type == "message" {
+	if ev.Type == "message" || ev.Type == "run_complete" {
 		// The chat still works: keep hosting it, whether or not the hub
-		// follows this workspace.
+		// follows this workspace. A message means the run is live; a
+		// run_complete ends it and starts the linger.
 		var m struct {
 			SessionID string `json:"session_id"`
 		}
 		if json.Unmarshal(ev.Payload.Payload, &m) == nil && m.SessionID == k.sid {
 			h.mu.Lock()
 			c.active = time.Now()
+			c.running = ev.Type == "message"
 			h.mu.Unlock()
 		}
 		return
@@ -275,19 +307,26 @@ func (h *Host) event(ctx context.Context, k chatKey, c *chatHost, raw json.RawMe
 // janitor lets go of chats done working and of old finished terminals.
 func (h *Host) janitor() {
 	for range time.Tick(30 * time.Second) {
-		h.mu.Lock()
-		for k, c := range h.chats {
-			if len(c.calls) == 0 && !h.runningLocked(k) && time.Since(c.active) > hostLinger {
-				c.cancel()
-				delete(h.chats, k)
-			}
+		h.sweep()
+	}
+}
+
+// sweep drops the host of any chat whose run has ended and gone quiet past
+// the linger, and forgets long-finished terminals. A chat whose run is
+// still live keeps its host, so crush does not cancel the unwatched run.
+func (h *Host) sweep() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for k, c := range h.chats {
+		if !c.running && len(c.calls) == 0 && !h.runningLocked(k) && time.Since(c.active) > hostLinger {
+			c.cancel()
+			delete(h.chats, k)
 		}
-		for id, s := range h.sessions {
-			if s.Exited() && time.Since(s.started) > keepFinished {
-				delete(h.sessions, id)
-			}
+	}
+	for id, s := range h.sessions {
+		if s.Exited() && time.Since(s.started) > keepFinished {
+			delete(h.sessions, id)
 		}
-		h.mu.Unlock()
 	}
 }
 
